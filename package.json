@@ -1,0 +1,21 @@
+{
+  "name": "hcp-crosswalk-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22 <24"
+  },
+  "packageManager": "pnpm@11.15.1",
+  "scripts": {
+    "build": "turbo run build",
+    "check": "turbo run check",
+    "dev:desktop": "turbo run dev --filter=hcp-crosswalk-desktop",
+    "dev:web": "turbo run dev --filter=hcp-crosswalk",
+    "desktop:make": "pnpm --filter hcp-crosswalk-desktop make",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck"
+  },
+  "devDependencies": {
+    "turbo": "latest"
+  }
+}

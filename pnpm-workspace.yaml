@@ -1,0 +1,19 @@
+packages:
+  - app
+  - desktop-app
+
+# Electron Forge currently reaches Electron's maintained Git-hosted node-gyp
+# fork through @electron/rebuild. Keep the exception explicit and repository-local.
+blockExoticSubdeps: false
+nodeLinker: hoisted
+
+allowBuilds:
+  "@electron/rebuild": true
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+  fs-xattr: true
+  lightningcss: true
+  macos-alias: true
+  msw: false
+  unrs-resolver: true

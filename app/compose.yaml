@@ -1,0 +1,14 @@
+services:
+  hcp-crosswalk:
+    build:
+      context: ..
+      dockerfile: app/Dockerfile
+    ports:
+      - "4317:4317"
+    environment:
+      PORT: 4317
+      BLAST_THREADS: 4
+      HCP_CROSSWALK_DATA_DIR: /app/data/comparisons
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

@@ -1,0 +1,65 @@
+name: Desktop installers
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  make:
+    name: Build ${{ matrix.artifact }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: HCP-Crosswalk-Windows-x64
+          - os: macos-14
+            artifact: HCP-Crosswalk-macOS-arm64
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter hcp-crosswalk-desktop test
+      - name: Build native installer
+        shell: bash
+        run: |
+          for attempt in 1 2; do
+            if pnpm --filter hcp-crosswalk-desktop make; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              exit 1
+            fi
+            rm -rf desktop-app/out
+            sleep 5
+          done
+      - name: Verify packaged BLAST+ runtime
+        shell: bash
+        run: |
+          BLASTP=$(find desktop-app/resources/blast -type f \( -name blastp -o -name blastp.exe \) -print -quit)
+          test -n "$BLASTP"
+          "$BLASTP" -version
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.artifact }}
+          path: desktop-app/out/make/**
+          if-no-files-found: error
+          retention-days: 14

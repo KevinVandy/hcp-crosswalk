@@ -1,0 +1,8 @@
+node_modules
+.vite
+out
+coverage
+resources/blast/*/bin
+resources/blast/*.tar.gz
+*.log
+.DS_Store

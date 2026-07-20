@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+.turbo
+**/.turbo
+.git
+**/.git
+.DS_Store
+*.log
+*.xlsx
+app/data
+app/dist
+desktop-app/dist
+desktop-app/.vite
+desktop-app/out
+desktop-app/resources/blast/**/bin
