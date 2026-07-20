@@ -59,4 +59,13 @@ Electron Forge builds each installer on its native operating system:
 
 GitHub Actions runs both native builds and publishes the unsigned artifacts for testing. Production distribution still requires Windows code signing and Apple signing/notarization.
 
+To publish a GitHub Release, first update `desktop-app/package.json` to the release version and push a matching tag:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The tag pipeline publishes the Windows installer, macOS DMG, macOS ZIP, and a SHA-256 checksum file only after both native build jobs and bundled BLAST+ verification succeed. Rerunning the workflow safely replaces assets on the existing release.
+
 Every push and pull request also runs `zizmor` in pedantic mode across all GitHub Actions workflows. Third-party actions are pinned to immutable commit SHAs, with their release versions retained in comments for maintainability.
