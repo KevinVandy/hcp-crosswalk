@@ -14,6 +14,20 @@ const config: ForgeConfig = {
     appBundleId: "com.kevinvandy.hcp-crosswalk",
     appCopyright: "Copyright © 2026 HCP Crosswalk",
     extraResource: ["resources/blast"],
+    // Electron's upstream app bundle is ad-hoc signed before Forge rewrites its
+    // metadata. Re-sign the finished bundle so unsigned pilot builds remain
+    // internally valid and do not trigger macOS's misleading "damaged" alert.
+    // Replace this identity with Developer ID signing when notarization is added.
+    osxSign: {
+      identity: "-",
+      identityValidation: false,
+      preAutoEntitlements: false,
+      preEmbedProvisioningProfile: false,
+      optionsForFile: () => ({
+        hardenedRuntime: false,
+        timestamp: "none",
+      }),
+    },
   },
   makers: [
     new MakerZIP({}, ["darwin"]),

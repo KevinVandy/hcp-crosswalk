@@ -18,10 +18,13 @@ There is no shared application-code package. The desktop application is an inten
 ## Install
 
 ```bash
+nvm install
 nvm use
 corepack enable
 pnpm install
 ```
+
+`.nvmrc` tells NVM which version the repository expects, but NVM does not switch versions merely because the file exists. Run `nvm use` after entering the repository, or configure NVM's optional zsh auto-switch hook.
 
 ## Development
 
@@ -29,6 +32,8 @@ pnpm install
 pnpm dev:desktop
 pnpm dev:web
 ```
+
+Those commands are monorepo-root scripts. From inside `desktop-app/`, use either `pnpm dev` or the equivalent `pnpm dev:desktop` alias.
 
 The desktop app downloads the official platform-specific NCBI BLAST+ runtime when packaging. To install it before development:
 
@@ -57,7 +62,7 @@ Electron Forge builds each installer on its native operating system:
 - Windows: Squirrel `Setup.exe`, NuGet package, and release metadata
 - macOS: DMG and ZIP
 
-GitHub Actions runs both native builds and publishes the unsigned artifacts for testing. Production distribution still requires Windows code signing and Apple signing/notarization.
+GitHub Actions runs both native builds and publishes the artifacts for testing. macOS pilot builds receive a valid ad-hoc signature so their bundle integrity can be verified, but production distribution still requires Windows code signing and Apple Developer ID signing/notarization.
 
 To publish a GitHub Release, first update `desktop-app/package.json` to the release version and push a matching tag:
 

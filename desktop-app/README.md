@@ -5,13 +5,16 @@ The local-first Electron version of HCP Crosswalk. It is an intentional fork of 
 ## Development
 
 ```bash
+nvm install
 nvm use
 pnpm install
 pnpm blast:install
 pnpm dev
 ```
 
-Node 22 is required (the project includes an `.nvmrc`). Electron Forge's current packaging path is not compatible with Node 24/26.
+Node 22 is required (the project includes an `.nvmrc`). The file is read when you run `nvm use`; it does not switch Node automatically unless your shell has NVM's optional auto-switch hook. Electron Forge's current packaging path is not compatible with Node 24/26.
+
+From this directory, `pnpm dev` and `pnpm dev:desktop` are equivalent. From the monorepo root, use `pnpm dev:desktop`.
 
 The app opens a native desktop window. Excel workbooks are selected through native dialogs, analysis runs in a worker thread, and saved comparisons live under Electron's per-user application-data directory. Use **Show local data** in the sidebar to reveal that directory.
 
@@ -26,7 +29,7 @@ pnpm package
 pnpm make
 ```
 
-`pnpm package` and `pnpm make` ensure the current-platform NCBI BLAST+ runtime is present before building. Electron Forge produces a Squirrel `Setup.exe` on Windows and DMG/ZIP artifacts on macOS. The repository's native Windows and macOS GitHub Actions builds validate both paths. Signing and Apple notarization should be added before distributing outside a small pilot group.
+`pnpm package` and `pnpm make` ensure the current-platform NCBI BLAST+ runtime is present before building. Electron Forge produces a Squirrel `Setup.exe` on Windows and DMG/ZIP artifacts on macOS. Unsigned macOS pilot builds are ad-hoc signed after packaging so the finished bundle has a valid internal signature. The repository's native Windows and macOS GitHub Actions builds validate both paths. Developer ID signing and Apple notarization should still be added before distributing outside a small pilot group.
 
 ## Architecture
 
