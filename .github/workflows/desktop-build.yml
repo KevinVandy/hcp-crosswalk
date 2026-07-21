@@ -65,7 +65,8 @@ jobs:
           APP_PATH=$(find desktop-app/out -type d -name 'HCP Crosswalk.app' -print -quit)
           test -n "$APP_PATH"
           codesign --verify --deep --strict --verbose=4 "$APP_PATH"
-          test "$(defaults read "$APP_PATH/Contents/Info" CFBundleIdentifier)" = "com.kevinvandy.hcp-crosswalk"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Contents/Info.plist")
+          test "$BUNDLE_ID" = "com.kevinvandy.hcp-crosswalk"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ matrix.artifact }}
