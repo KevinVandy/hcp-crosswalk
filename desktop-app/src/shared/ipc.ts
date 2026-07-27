@@ -36,9 +36,26 @@ export type DesktopDiagnostics = {
   };
 };
 
+export type DesktopUpdateStatus =
+  "disabled" | "idle" | "checking" | "downloading" | "downloaded" | "error";
+
+export type DesktopUpdateState = {
+  status: DesktopUpdateStatus;
+  currentVersion: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  lastCheckedAt?: string;
+  error?: string;
+  disabledReason?: string;
+};
+
 export type AnalysisResponse = { comparisonId: string };
 export type SaveResponse = { savedAt: string };
 export type ExportResponse = { canceled: boolean; path?: string };
+export type UpdateActionResponse = {
+  accepted: boolean;
+  state: DesktopUpdateState;
+};
 
 export type DesktopApi = {
   selectWorkbook: () => Promise<WorkbookSelection | undefined>;
@@ -60,6 +77,10 @@ export type DesktopApi = {
   ) => Promise<ExportResponse>;
   diagnostics: () => Promise<DesktopDiagnostics>;
   revealDataDirectory: () => Promise<void>;
+  getUpdateState: () => Promise<DesktopUpdateState>;
+  checkForUpdates: () => Promise<UpdateActionResponse>;
+  restartToUpdate: () => Promise<UpdateActionResponse>;
+  onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void;
   onNewComparison: (listener: () => void) => () => void;
 };
 
@@ -76,6 +97,10 @@ export const ipcChannels = {
   exportProjectWorkbook: "comparisons:export-xlsx",
   diagnostics: "app:diagnostics",
   revealDataDirectory: "app:reveal-data-directory",
+  updateState: "updates:state",
+  getUpdateState: "updates:get-state",
+  checkForUpdates: "updates:check",
+  restartToUpdate: "updates:restart",
   newComparison: "app:new-comparison",
 } as const;
 

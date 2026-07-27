@@ -10,6 +10,7 @@
     "build": "turbo run build",
     "check": "turbo run check",
     "dev:desktop": "turbo run dev --filter=hcp-crosswalk-desktop",
+    "dev:desktop:update-preview": "pnpm --filter hcp-crosswalk-desktop dev:update-preview",
     "dev:web": "turbo run dev --filter=hcp-crosswalk",
     "desktop:make": "pnpm --filter hcp-crosswalk-desktop make",
     "test": "turbo run test",

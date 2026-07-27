@@ -1,7 +1,7 @@
 {
   "name": "hcp-crosswalk-desktop",
   "productName": "HCP Crosswalk",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Desktop protein and peptide evidence crosswalk",
   "author": "Kevin Vandy",
   "private": true,
@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "electron-forge start",
     "dev:desktop": "pnpm dev",
+    "dev:update-preview": "node scripts/dev-update-preview.mjs",
     "start": "pnpm dev",
     "build": "pnpm blast:install && electron-forge package",
     "build:worker": "vite build --config vite.worker.config.ts",

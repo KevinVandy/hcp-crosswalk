@@ -29,6 +29,17 @@ const api: DesktopApi = {
   diagnostics: () => ipcRenderer.invoke(ipcChannels.diagnostics),
   revealDataDirectory: () =>
     ipcRenderer.invoke(ipcChannels.revealDataDirectory),
+  getUpdateState: () => ipcRenderer.invoke(ipcChannels.getUpdateState),
+  checkForUpdates: () => ipcRenderer.invoke(ipcChannels.checkForUpdates),
+  restartToUpdate: () => ipcRenderer.invoke(ipcChannels.restartToUpdate),
+  onUpdateState: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      state: Parameters<typeof listener>[0],
+    ) => listener(state);
+    ipcRenderer.on(ipcChannels.updateState, handler);
+    return () => ipcRenderer.removeListener(ipcChannels.updateState, handler);
+  },
   onNewComparison: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(ipcChannels.newComparison, handler);

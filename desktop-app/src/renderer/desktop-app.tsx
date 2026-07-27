@@ -21,6 +21,7 @@ import {
 import { toast } from "sonner";
 
 import { HelpLabel } from "@/components/help-tooltip";
+import { DesktopUpdateButton } from "@/components/desktop-update-button";
 import { ModeToggle } from "@/components/mode-toggle";
 import { ProteinDashboard } from "@/components/protein-dashboard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -582,6 +583,7 @@ export function DesktopApp() {
             )}
           </div>
           <div className="no-drag flex items-center gap-2">
+            <DesktopUpdateButton />
             {project && (
               <>
                 <Badge variant="outline" className="hidden lg:flex">

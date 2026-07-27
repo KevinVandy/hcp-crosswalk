@@ -5,7 +5,15 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import {
+  app,
+  autoUpdater,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  shell,
+} from "electron";
 import squirrelStartup from "electron-squirrel-startup";
 
 import type { ComparisonProject } from "../shared/domain";
@@ -25,14 +33,23 @@ import {
   saveStoredComparison,
   storageDirectory,
 } from "./comparison-store";
+import {
+  createDesktopUpdater,
+  type DesktopUpdater,
+  type DesktopUpdaterRuntime,
+} from "./desktop-updater";
+import { isTrustedRendererNavigation } from "./renderer-navigation";
 import { writeComparisonWorkbook } from "./reports";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
 
 const executeFile = promisify(execFile);
+const updatePreviewEnabled =
+  !app.isPackaged && process.env.HCP_CROSSWALK_UPDATE_PREVIEW === "1";
 let mainWindow: BrowserWindow | undefined;
 let activeAnalysis: { jobId: string; worker: Worker } | undefined;
+let desktopUpdater: DesktopUpdater | undefined;
 
 if (squirrelStartup) app.quit();
 app.setAppUserModelId("com.squirrel.HCPCrosswalk.HCPCrosswalk");
@@ -129,7 +146,13 @@ function createWindow() {
     if (url.startsWith("https://")) void shell.openExternal(url);
     return { action: "deny" };
   });
-  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    const currentUrl = mainWindow?.webContents.getURL();
+    if (currentUrl && isTrustedRendererNavigation(currentUrl, url)) return;
+
+    event.preventDefault();
+    if (url.startsWith("https://")) void shell.openExternal(url);
+  });
 
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     void mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
@@ -158,6 +181,15 @@ function installMenu() {
     { role: "editMenu" },
     { role: "viewMenu" },
     { role: "windowMenu" },
+    {
+      role: "help",
+      submenu: [
+        {
+          label: "Check for Updates…",
+          click: () => desktopUpdater?.check(true),
+        },
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -322,13 +354,94 @@ function registerIpc() {
   ipcMain.handle(ipcChannels.revealDataDirectory, async () => {
     await shell.openPath(storageDirectory());
   });
+  ipcMain.handle(ipcChannels.getUpdateState, () => desktopUpdater?.getState());
+  ipcMain.handle(ipcChannels.checkForUpdates, () =>
+    desktopUpdater?.check(true),
+  );
+  ipcMain.handle(ipcChannels.restartToUpdate, () => desktopUpdater?.restart());
 }
 
 app.whenReady().then(() => {
   configureComparisonStore(path.join(app.getPath("userData"), "comparisons"));
+  desktopUpdater = createDesktopUpdater({
+    currentVersion: app.getVersion(),
+    platform: process.platform,
+    architecture: process.arch,
+    isPackaged: app.isPackaged,
+    isSquirrelFirstRun: process.argv.includes("--squirrel-firstrun"),
+    previewUpdate: updatePreviewEnabled,
+    setFeedUrl: (url) => {
+      autoUpdater.setFeedURL({
+        url,
+        headers: {
+          "User-Agent": `HCP-Crosswalk/${app.getVersion()} (${process.platform}; ${process.arch})`,
+        },
+      });
+    },
+    checkForUpdates: () => autoUpdater.checkForUpdates(),
+    quitAndInstall: () => {
+      if (updatePreviewEnabled) {
+        void dialog.showMessageBox(mainWindow!, {
+          type: "info",
+          title: "Update preview",
+          message:
+            "This is a development-only preview. No update was installed and HCP Crosswalk will remain open.",
+          buttons: ["OK"],
+        });
+        return;
+      }
+      autoUpdater.quitAndInstall();
+    },
+    on: (event, listener) => {
+      const updaterEvents = autoUpdater as unknown as {
+        on: (
+          eventName: string,
+          eventListener: (...args: unknown[]) => void,
+        ) => void;
+        removeListener: (
+          eventName: string,
+          eventListener: (...args: unknown[]) => void,
+        ) => void;
+      };
+      updaterEvents.on(event, listener);
+      return () => updaterEvents.removeListener(event, listener);
+    },
+    broadcast: (state) => {
+      BrowserWindow.getAllWindows().forEach((window) =>
+        window.webContents.send(ipcChannels.updateState, state),
+      );
+    },
+    showUpToDate: (version) => {
+      void dialog.showMessageBox(mainWindow!, {
+        type: "info",
+        title: "HCP Crosswalk is up to date",
+        message: `Version ${version} is the newest available release.`,
+        buttons: ["OK"],
+      });
+    },
+    showUnavailable: (reason) => {
+      void dialog.showMessageBox(mainWindow!, {
+        type: "info",
+        title: "Automatic updates unavailable",
+        message: reason,
+        buttons: ["OK"],
+      });
+    },
+    scheduleTimeout: (callback, delay) => {
+      const timer = setTimeout(callback, delay);
+      timer.unref();
+      return () => clearTimeout(timer);
+    },
+    scheduleInterval: (callback, delay) => {
+      const timer = setInterval(callback, delay);
+      timer.unref();
+      return () => clearInterval(timer);
+    },
+  } satisfies DesktopUpdaterRuntime);
   registerIpc();
   installMenu();
   createWindow();
+  desktopUpdater.configure();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -340,4 +453,5 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   if (activeAnalysis) void activeAnalysis.worker.terminate();
+  desktopUpdater?.dispose();
 });
