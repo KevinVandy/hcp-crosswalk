@@ -45,6 +45,7 @@ import {
 } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
+import { HelpLabel, InfoTooltip } from "@/components/help-tooltip"
 import { ModeToggle } from "@/components/mode-toggle"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -212,7 +213,7 @@ const columns = columnHelper.columns([
   }),
   columnHelper.display({
     id: "open",
-    header: "",
+    header: "Details",
     enableSorting: false,
     enableColumnFilter: false,
     enableGlobalFilter: false,
@@ -239,6 +240,22 @@ const classificationStyles = {
 
 const classificationOrder = ["exact", "likely-equivalent", "related", "unique"]
 
+const columnHeaderTooltips: Record<string, string> = {
+  classification:
+    "The app’s evidence-based interpretation of whether the source protein represents the same biological entity as its best match. It is recalculated from the current gates and is not a curated biological conclusion.",
+  source:
+    "The protein sequence currently being evaluated, taken from one database search. For an Old-only or New-only row, it acts as the query against proteins detected in the opposite search.",
+  target:
+    "The highest-scoring sequence among proteins detected in the opposite database search. “Best” does not guarantee equivalence—the match can still be weak or biologically different.",
+  identity:
+    "The percentage of aligned positions where the two proteins contain exactly the same amino acid. It measures agreement within the alignment, not how much of either full protein was aligned; coverage supplies that context.",
+  coverage:
+    "The percentage of the source, or query, protein spanned by the alignment. A short identical region can have high identity but low coverage, which is why both measures matter.",
+  mappablePeptideCount:
+    "Observed MS peptide sequences assigned to the source that also occur exactly in the best-match protein. The table shows mapped peptides over all considered source peptides, connecting sequence similarity to experimental evidence.",
+  open: "Opens the evidence behind this row: sequence alignment, peptide mapping, protein metadata, and the analyst review. The review is stored separately and does not alter computed evidence.",
+}
+
 type ProteinTable = ReactTable<typeof features, ComparisonRow>
 
 function FacetedColumnFilter<TValue>({
@@ -248,6 +265,7 @@ function FacetedColumnFilter<TValue>({
   formatValue = (value) => value,
   optionOrder,
   searchable = true,
+  tooltip,
 }: {
   table: ProteinTable
   column: Column<typeof features, ComparisonRow, TValue>
@@ -255,8 +273,10 @@ function FacetedColumnFilter<TValue>({
   formatValue?: (value: string) => string
   optionOrder?: ReadonlyArray<string>
   searchable?: boolean
+  tooltip: string
 }) {
   const [query, setQuery] = useState("")
+  const [open, setOpen] = useState(false)
 
   return (
     <table.Subscribe selector={(state) => state.columnFilters}>
@@ -311,10 +331,11 @@ function FacetedColumnFilter<TValue>({
             filters.filter((filter) => filter.id !== column.id)
           )
           setQuery("")
+          setOpen(false)
         }
 
         return (
-          <Popover>
+          <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
               render={
                 <Button
@@ -327,6 +348,7 @@ function FacetedColumnFilter<TValue>({
             >
               <Filter />
               <span className="truncate">{label}</span>
+              <InfoTooltip content={tooltip} />
               {selected.size > 0 && (
                 <Badge
                   variant="secondary"
@@ -449,11 +471,13 @@ function ClassificationBadge({ row }: { row: ComparisonRow }) {
 
 function MetricCard({
   label,
+  tooltip,
   value,
   detail,
   tone,
 }: {
   label: string
+  tooltip: string
   value: number
   detail: string
   tone: "slate" | "emerald" | "blue" | "violet"
@@ -469,7 +493,7 @@ function MetricCard({
       <CardContent className="flex items-start justify-between pt-6">
         <div>
           <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            {label}
+            <HelpLabel tooltip={tooltip}>{label}</HelpLabel>
           </p>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
             {formatNumber(value)}
@@ -499,12 +523,14 @@ function MetricCard({
 
 function ThresholdControl({
   label,
+  tooltip,
   value,
   onChange,
   suffix = "%",
   max = 100,
 }: {
   label: string
+  tooltip: string
   value: number
   onChange: (value: number) => void
   suffix?: string
@@ -513,13 +539,16 @@ function ThresholdControl({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <Label className="text-xs text-muted-foreground">{label}</Label>
+        <Label className="text-xs text-muted-foreground">
+          <HelpLabel tooltip={tooltip}>{label}</HelpLabel>
+        </Label>
         <span className="rounded-md bg-muted px-2 py-1 font-mono text-xs font-semibold tabular-nums">
           {formatNumber(value)}
           {suffix}
         </span>
       </div>
       <Slider
+        aria-label={label}
         value={[value]}
         min={0}
         max={max}
@@ -548,7 +577,11 @@ function SettingsPanel({
       <CardHeader className="border-b">
         <div className="flex items-center gap-2">
           <Settings2 className="size-4 text-primary" />
-          <CardTitle>Sensitivity</CardTitle>
+          <CardTitle>
+            <HelpLabel tooltip="These controls change the evidence required to call two non-identical sequences equivalent. They reclassify saved rows immediately but do not rerun BLAST, change the alignment, or choose a different best match.">
+              Sensitivity
+            </HelpLabel>
+          </CardTitle>
         </div>
         <CardDescription>
           Adjust the evidence gates. Results recalculate immediately.
@@ -557,31 +590,41 @@ function SettingsPanel({
       <CardContent className="space-y-5">
         <div className="space-y-4">
           <p className="text-xs font-semibold tracking-[0.12em] uppercase">
-            Sequence evidence
+            <HelpLabel tooltip="Sequence evidence comes from the pairwise alignment between the source and its best match. It asks both how similar the aligned residues are and how much of each full protein participates in that alignment.">
+              Sequence evidence
+            </HelpLabel>
           </p>
           <ThresholdControl
             label="Identity"
+            tooltip="The minimum percentage of aligned amino-acid positions that must be identical. Raising it demands closer residue agreement; changing it only reclassifies the existing alignment."
             value={settings.identityThreshold}
             onChange={(value) => set("identityThreshold", value)}
           />
           <ThresholdControl
             label="Query coverage"
+            tooltip="Here, “query” means the source protein for this row. This threshold requires the alignment to span enough of that source, preventing a small matching fragment from representing the whole protein."
             value={settings.queryCoverageThreshold}
             onChange={(value) => set("queryCoverageThreshold", value)}
           />
           <ThresholdControl
             label="Target coverage"
+            tooltip="Here, “target” means the best-match protein in the opposite search. This threshold requires enough of that target to align, which helps expose truncations, extensions, and partial-domain matches."
             value={settings.targetCoverageThreshold}
             onChange={(value) => set("targetCoverageThreshold", value)}
           />
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div>
-              <p className="text-xs font-medium">Require every sequence gate</p>
+              <p className="text-xs font-medium">
+                <HelpLabel tooltip="When enabled, identity, query coverage, and target coverage must all meet their thresholds. When disabled, any one can pass, which is much more permissive for partial or uneven matches.">
+                  Require every sequence gate
+                </HelpLabel>
+              </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 Off means any gate may pass.
               </p>
             </div>
             <Switch
+              aria-label="Require every sequence gate"
               checked={settings.requireAllSequenceGates}
               onCheckedChange={(value) => set("requireAllSequenceGates", value)}
             />
@@ -590,10 +633,13 @@ function SettingsPanel({
         <Separator />
         <div className="space-y-4">
           <p className="text-xs font-semibold tracking-[0.12em] uppercase">
-            Peptide evidence
+            <HelpLabel tooltip="Peptide evidence uses the sequences actually identified in the MS search, not just predicted similarity. It asks whether those observed source peptides can also be explained by the best-match protein.">
+              Peptide evidence
+            </HelpLabel>
           </p>
           <ThresholdControl
             label="Mappable peptides"
+            tooltip="The minimum number of observed source peptide sequences that must also occur exactly in the best-match protein. These shared peptides anchor an equivalence call in the experimental MS evidence."
             value={settings.minimumMappablePeptides}
             max={15}
             suffix=""
@@ -601,29 +647,40 @@ function SettingsPanel({
           />
           <ThresholdControl
             label="Mappable fraction"
+            tooltip="The required mapped fraction, calculated as mapped source peptides divided by all considered source peptides. It prevents a protein with many observed peptides from passing because of only a few shared sequences."
             value={settings.minimumMappablePercent}
             onChange={(value) => set("minimumMappablePercent", value)}
           />
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div>
-              <p className="text-xs font-medium">Proteotypic peptides only</p>
+              <p className="text-xs font-medium">
+                <HelpLabel tooltip="Here, a peptide is proteotypic when its sequence occurs in only one retained detected protein-sequence group on that database side. Enabling this removes shared peptides, making the evidence more specific but leaving fewer peptides available.">
+                  Proteotypic peptides only
+                </HelpLabel>
+              </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 Use peptides mapping to one detected sequence.
               </p>
             </div>
             <Switch
+              aria-label="Use proteotypic peptides only"
               checked={settings.proteotypicOnly}
               onCheckedChange={(value) => set("proteotypicOnly", value)}
             />
           </div>
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div>
-              <p className="text-xs font-medium">Require both peptide gates</p>
+              <p className="text-xs font-medium">
+                <HelpLabel tooltip="When enabled, both the mapped-peptide count and mapped fraction must meet their thresholds. When disabled, either one can pass, so a high count or high fraction alone may support equivalence.">
+                  Require both peptide gates
+                </HelpLabel>
+              </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 Off means count or percentage may pass.
               </p>
             </div>
             <Switch
+              aria-label="Require both peptide gates"
               checked={settings.requireAllPeptideGates}
               onCheckedChange={(value) => set("requireAllPeptideGates", value)}
             />
@@ -1151,18 +1208,26 @@ function DetailSheet({
                     {
                       label: "Identity",
                       value: `${formatNumber(row.metrics?.identity ?? 0, 1)}%`,
+                      tooltip:
+                        "The percentage of aligned positions containing exactly the same amino acid. High identity can still describe only a small fragment, so interpret it together with coverage.",
                     },
                     {
                       label: "Query coverage",
                       value: `${formatNumber(row.metrics?.queryCoverage ?? 0, 1)}%`,
+                      tooltip:
+                        "The percentage of the source protein spanned by the alignment. This is called query coverage because the source is the sequence submitted as the alignment query for this row.",
                     },
                     {
                       label: "Target coverage",
                       value: `${formatNumber(row.metrics?.targetCoverage ?? 0, 1)}%`,
+                      tooltip:
+                        "The percentage of the best-match protein spanned by the alignment. Comparing this with query coverage reveals whether one sequence is truncated, extended, or only partially related.",
                     },
                     {
                       label: "Mapped peptides",
                       value: `${row.mappablePeptideCount}/${row.source.peptideCount}`,
+                      tooltip:
+                        "Observed source peptides found exactly in the best-match protein, shown over all considered source peptides. This indicates how much of the experimental peptide evidence can be explained by both sequences.",
                     },
                   ].map((metric) => (
                     <div
@@ -1170,7 +1235,9 @@ function DetailSheet({
                       className="rounded-xl border bg-muted/30 p-3"
                     >
                       <p className="text-[11px] text-muted-foreground">
-                        {metric.label}
+                        <HelpLabel tooltip={metric.tooltip}>
+                          {metric.label}
+                        </HelpLabel>
                       </p>
                       <p className="mt-1 text-lg font-semibold tabular-nums">
                         {metric.value}
@@ -1194,11 +1261,31 @@ function DetailSheet({
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Peptide</TableHead>
-                            <TableHead>Position</TableHead>
-                            <TableHead>Maps to target</TableHead>
-                            <TableHead>Proteotypic</TableHead>
-                            <TableHead className="text-right">Area</TableHead>
+                            <TableHead>
+                              <HelpLabel tooltip="The amino-acid sequence of a peptide identified by the MS search, with modification notation removed for sequence matching. It is experimental evidence assigned to the source protein.">
+                                Peptide
+                              </HelpLabel>
+                            </TableHead>
+                            <TableHead>
+                              <HelpLabel tooltip="The peptide’s one-based first and last residue numbers in the source protein. The same peptide sequence at a different position is treated as a different unique peptide-by-position.">
+                                Position
+                              </HelpLabel>
+                            </TableHead>
+                            <TableHead>
+                              <HelpLabel tooltip="Whether this exact peptide sequence occurs anywhere in the best-match protein. This is direct substring evidence and does not require the full protein sequences to be identical.">
+                                Maps to target
+                              </HelpLabel>
+                            </TableHead>
+                            <TableHead>
+                              <HelpLabel tooltip="“Yes” means this peptide sequence occurs in only one retained detected protein-sequence group on this database side. Such a peptide provides more specific protein evidence than a sequence shared by several proteins.">
+                                Proteotypic
+                              </HelpLabel>
+                            </TableHead>
+                            <TableHead className="text-right">
+                              <HelpLabel tooltip="The integrated MS1 signal area reported for this peptide, used as an abundance-related measurement. It is not an identification confidence score and is best compared within the same experiment.">
+                                Area
+                              </HelpLabel>
+                            </TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -1294,7 +1381,11 @@ function DetailSheet({
                 <Separator />
                 <div className="space-y-3">
                   <div>
-                    <Label>Review decision</Label>
+                    <Label>
+                      <HelpLabel tooltip="The analyst’s conclusion after reviewing the computed evidence and biological context. It is stored separately, so choosing a decision does not change the alignment scores or computed assessment.">
+                        Review decision
+                      </HelpLabel>
+                    </Label>
                     <p className="mt-1 text-xs text-muted-foreground">
                       This is analyst interpretation and is kept separate from
                       computed evidence.
@@ -1319,6 +1410,11 @@ function DetailSheet({
                       </Button>
                     ))}
                   </div>
+                  <Label>
+                    <HelpLabel tooltip="Record why the analyst chose the review decision and any needed follow-up or risk assessment. These notes make later audits understandable but do not affect calculations.">
+                      Review notes
+                    </HelpLabel>
+                  </Label>
                   <Textarea
                     value={note}
                     onChange={(event) => setDraftNote(event.target.value)}
@@ -1460,24 +1556,28 @@ export function ProteinDashboard({
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Sequence groups"
+          tooltip="Proteins with identical full amino-acid sequences within one result set are grouped together even if their accessions or FASTA headers differ. This is the number of resulting crosswalk rows, not the number of peptide rows in Excel."
           value={project.rows.length}
           detail={`${project.oldDatabase.summary.sequenceGroups} Old · ${project.newDatabase.summary.sequenceGroups} New`}
           tone="slate"
         />
         <MetricCard
           label="Exact in both"
+          tooltip="A full amino-acid sequence was detected in both the Old and New searches. Accessions and protein names may still differ, but no sequence alignment is needed to establish the exact match."
           value={project.counts.both}
           detail="Identical full protein sequence"
           tone="emerald"
         />
         <MetricCard
           label="Likely equivalent"
+          tooltip="The sequences are not identical, but both the sequence-evidence group and peptide-evidence group pass the current settings. This is strong crosswalk evidence, not proof that every annotation or biological isoform is interchangeable."
           value={project.counts.likelyEquivalent}
           detail="Passes sequence and peptide gates"
           tone="blue"
         />
         <MetricCard
           label="Potentially unique"
+          tooltip="Neither the sequence-evidence group nor peptide-evidence group passes for the best detected candidate. Treat this as a prioritized follow-up flag, not proof that the protein is biologically new or absent from the other database."
           value={project.counts.unique}
           detail="Fails current equivalence gates"
           tone="violet"
@@ -1487,7 +1587,11 @@ export function ProteinDashboard({
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card className="gap-4 shadow-none">
           <CardHeader>
-            <CardTitle>Database partition</CardTitle>
+            <CardTitle>
+              <HelpLabel tooltip="This chart partitions full protein sequences before approximate matching. “Old only” and “New only” mean no exact full-sequence match was detected; they may still have a close cross-database relative.">
+                Database partition
+              </HelpLabel>
+            </CardTitle>
             <CardDescription>
               Full-sequence identity before approximate matching.
             </CardDescription>
@@ -1518,11 +1622,26 @@ export function ProteinDashboard({
                 <Bar dataKey="value" radius={5} />
               </BarChart>
             </ChartContainer>
+            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
+              <HelpLabel tooltip="The same complete amino-acid sequence was detected in both searches. Metadata such as accession, name, or description may still have changed.">
+                Exact
+              </HelpLabel>
+              <HelpLabel tooltip="No identical full-length sequence was detected in the New search. The protein can still map to a similar New sequence during approximate matching.">
+                Old only
+              </HelpLabel>
+              <HelpLabel tooltip="No identical full-length sequence was detected in the Old search. It may represent a database revision, an altered isoform, or a genuinely unmatched candidate.">
+                New only
+              </HelpLabel>
+            </div>
           </CardContent>
         </Card>
         <Card className="gap-4 shadow-none">
           <CardHeader>
-            <CardTitle>Unmatched sequence assessment</CardTitle>
+            <CardTitle>
+              <HelpLabel tooltip="This chart classifies sequences that were not exact matches using their best cross-database alignment and observed peptide overlap. The counts change when sensitivity settings change, but the underlying best matches do not.">
+                Unmatched sequence assessment
+              </HelpLabel>
+            </CardTitle>
             <CardDescription>
               Classification under the current evidence thresholds.
             </CardDescription>
@@ -1543,6 +1662,17 @@ export function ProteinDashboard({
                 <Bar dataKey="value" radius={[5, 5, 0, 0]} />
               </BarChart>
             </ChartContainer>
+            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
+              <HelpLabel tooltip="Both the alignment-based sequence evidence and observed-peptide evidence pass. This supports treating the two records as the same underlying protein for crosswalk purposes.">
+                Equivalent
+              </HelpLabel>
+              <HelpLabel tooltip="Only one evidence group passes: either the sequences align convincingly or the observed peptides overlap sufficiently, but not both. These rows usually need analyst review because the evidence is mixed.">
+                Related
+              </HelpLabel>
+              <HelpLabel tooltip="Neither evidence group passes for the best detected candidate under current settings. This raises the priority for investigation but does not by itself prove a novel HCP.">
+                Unique
+              </HelpLabel>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -1552,7 +1682,11 @@ export function ProteinDashboard({
           <CardHeader className="border-b">
             <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
               <div>
-                <CardTitle>Protein comparisons</CardTitle>
+                <CardTitle>
+                  <HelpLabel tooltip="Each row starts with an exact sequence group from one or both searches and shows its best detected candidate from the opposite database. Use the row detail to distinguish a renamed or revised protein from a genuinely weak crosswalk.">
+                    Protein comparisons
+                  </HelpLabel>
+                </CardTitle>
                 <CardDescription>
                   {formatNumber(filteredRowCount)} of{" "}
                   {formatNumber(project.rows.length)} sequence groups · select a
@@ -1561,13 +1695,17 @@ export function ProteinDashboard({
               </div>
               <div className="relative">
                 <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <span className="absolute top-1/2 right-2.5 z-10 -translate-y-1/2">
+                  <InfoTooltip content="Searches the computed assessment, accessions, descriptions, and preferred protein names on both sides of each row. It changes only which rows are displayed, not the analysis or exported project data." />
+                </span>
                 <Input
                   value={String(table.state.globalFilter ?? "")}
                   onChange={(event) =>
                     table.setGlobalFilter(event.target.value)
                   }
                   placeholder="Search accession or description"
-                  className="w-full pl-8 sm:w-80"
+                  aria-label="Search protein comparisons"
+                  className="w-full pr-8 pl-8 sm:w-80"
                 />
               </div>
             </div>
@@ -1576,6 +1714,7 @@ export function ProteinDashboard({
                 table={table}
                 column={table.getColumn("classification")!}
                 label="Assessment"
+                tooltip="Assessment is the app’s current evidence-based relationship call: Exact, Likely equivalent, Related, or Potentially unique. These categories can change when sensitivity settings change."
                 optionOrder={classificationOrder}
                 formatValue={(value) =>
                   classificationLabels[
@@ -1587,16 +1726,19 @@ export function ProteinDashboard({
                 table={table}
                 column={table.getColumn("source")!}
                 label="Source protein"
+                tooltip="The source accession identifies the protein sequence being evaluated in this row. An accession is a database record identifier, so two accessions can still represent identical or nearly identical sequences."
               />
               <FacetedColumnFilter
                 table={table}
                 column={table.getColumn("target")!}
                 label="Best match"
+                tooltip="The best-match accession identifies the highest-scoring detected candidate from the opposite search. A best match is simply the strongest available candidate and may still be too weak to call equivalent."
               />
               <FacetedColumnFilter
                 table={table}
                 column={table.getColumn("identity")!}
                 label="Identity range"
+                tooltip="Identity buckets group rows by the percentage of aligned amino-acid positions that match exactly. Because identity ignores unaligned regions, combine this filter with coverage when looking for whole-protein similarity."
                 searchable={false}
                 optionOrder={similarityBucketOrder}
                 formatValue={(value) =>
@@ -1607,6 +1749,7 @@ export function ProteinDashboard({
                 table={table}
                 column={table.getColumn("coverage")!}
                 label="Coverage range"
+                tooltip="Coverage buckets group rows by how much of the source, or query, protein is included in the alignment. Low coverage can reveal a short shared domain even when identity within that domain is high."
                 searchable={false}
                 optionOrder={similarityBucketOrder}
                 formatValue={(value) =>
@@ -1669,7 +1812,11 @@ export function ProteinDashboard({
                               )
                             }
                           >
-                            <table.FlexRender header={header} />
+                            <HelpLabel
+                              tooltip={columnHeaderTooltips[header.id]}
+                            >
+                              <table.FlexRender header={header} />
+                            </HelpLabel>
                             {header.column.getIsSorted() === "asc" ? (
                               <ArrowUp />
                             ) : header.column.getIsSorted() === "desc" ? (
@@ -1685,7 +1832,9 @@ export function ProteinDashboard({
                               )}
                           </Button>
                         ) : (
-                          <table.FlexRender header={header} />
+                          <HelpLabel tooltip={columnHeaderTooltips[header.id]}>
+                            <table.FlexRender header={header} />
+                          </HelpLabel>
                         )}
                       </TableHead>
                     ))}
@@ -1780,7 +1929,11 @@ export function ProteinDashboard({
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="mr-1 hidden sm:inline">Rows</span>
+              <span className="mr-1 hidden sm:inline">
+                <HelpLabel tooltip="Controls only how many filtered rows are rendered on the current table page. It does not limit the analysis, facet counts, or export, which continue to use the full result set.">
+                  Rows
+                </HelpLabel>
+              </span>
               <Select
                 value={String(table.state.pagination.pageSize)}
                 onValueChange={(value) => table.setPageSize(Number(value))}

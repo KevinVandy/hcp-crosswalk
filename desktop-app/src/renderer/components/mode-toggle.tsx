@@ -11,7 +11,11 @@ export function ModeToggle() {
   useEffect(() => setMounted(true), []);
 
   const dark = resolvedTheme === "dark";
-  const label = dark ? "Use light mode" : "Use dark mode";
+  const label = !mounted
+    ? "Toggle color theme"
+    : dark
+      ? "Use light mode"
+      : "Use dark mode";
 
   return (
     <Button

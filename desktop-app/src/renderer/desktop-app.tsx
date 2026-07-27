@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { HelpLabel } from "@/components/help-tooltip";
 import { ModeToggle } from "@/components/mode-toggle";
 import { ProteinDashboard } from "@/components/protein-dashboard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -68,11 +69,13 @@ function formatBytes(bytes: number) {
 
 function FileChoice({
   label,
+  tooltip,
   description,
   selection,
   onChoose,
 }: {
   label: string;
+  tooltip: string;
   description: string;
   selection?: WorkbookSelection;
   onChoose: () => void;
@@ -100,7 +103,7 @@ function FileChoice({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          {label}
+          <HelpLabel tooltip={tooltip}>{label}</HelpLabel>
         </span>
         <span className="mt-1 block truncate text-sm font-medium">
           {selection?.name ?? description}
@@ -118,6 +121,7 @@ function FileChoice({
 
 function SettingSlider({
   label,
+  tooltip,
   detail,
   value,
   suffix = "",
@@ -127,6 +131,7 @@ function SettingSlider({
   onChange,
 }: {
   label: string;
+  tooltip: string;
   detail: string;
   value: number;
   suffix?: string;
@@ -139,7 +144,9 @@ function SettingSlider({
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-sm font-medium">{label}</p>
+          <p className="text-sm font-medium">
+            <HelpLabel tooltip={tooltip}>{label}</HelpLabel>
+          </p>
           <p className="text-xs text-muted-foreground">{detail}</p>
         </div>
         <Badge variant="outline" className="font-mono tabular-nums">
@@ -148,6 +155,7 @@ function SettingSlider({
         </Badge>
       </div>
       <Slider
+        aria-label={label}
         value={[value]}
         min={min}
         max={max}
@@ -245,12 +253,14 @@ function NewComparisonWorkspace({
       <div className="grid gap-4 md:grid-cols-2">
         <FileChoice
           label="Old database search"
+          tooltip="Choose the Skyline export produced by searching the raw MS data against the older FASTA database. For a controlled comparison, the raw files and search settings should match the New search; only the protein database should differ."
           description="UniProt Old Skyline results"
           selection={oldFile}
           onChoose={() => void choose("old")}
         />
         <FileChoice
           label="New database search"
+          tooltip="Choose the Skyline export produced from the same raw MS data and search settings, but using the newer FASTA database. The app treats this workbook as the New side of every cross-database match."
           description="UniProt New Skyline results"
           selection={newFile}
           onChoose={() => void choose("new")}
@@ -261,7 +271,10 @@ function NewComparisonWorkspace({
         <CardHeader className="flex-row items-center justify-between border-b">
           <div>
             <CardTitle className="flex items-center gap-2">
-              <Settings2 className="size-4" /> Analysis profile
+              <Settings2 className="size-4" />
+              <HelpLabel tooltip="This profile controls which proteins survive import and how much sequence and peptide evidence is initially required for equivalence. The thresholds can be adjusted later without repeating workbook parsing or alignment.">
+                Analysis profile
+              </HelpLabel>
             </CardTitle>
             <CardDescription>
               Balanced defaults for sequence and observed-peptide evidence.
@@ -278,6 +291,7 @@ function NewComparisonWorkspace({
         <CardContent className="grid gap-x-10 gap-y-7 pt-1 md:grid-cols-2">
           <SettingSlider
             label="Minimum unique peptides"
+            tooltip="A peptide is counted as unique-by-position using its unmodified sequence plus its start and end positions in the protein. Proteins below this count are excluded before sequence grouping and comparison, reducing weak identifications."
             detail="Filter proteins before comparison"
             value={settings.minimumPeptides}
             min={1}
@@ -288,6 +302,7 @@ function NewComparisonWorkspace({
           />
           <SettingSlider
             label="Sequence identity"
+            tooltip="The minimum percentage of aligned amino-acid positions that must match exactly. It does not measure how much of the full proteins aligned, so query and target coverage remain separate evidence."
             detail="Minimum identity for equivalence"
             value={settings.identityThreshold}
             suffix="%"
@@ -299,6 +314,7 @@ function NewComparisonWorkspace({
           />
           <SettingSlider
             label="Query coverage"
+            tooltip="“Query” is the source protein currently being evaluated. This requires the alignment to span at least this fraction of the source, preventing a short shared region from looking like a whole-protein match."
             detail="Minimum aligned source coverage"
             value={settings.queryCoverageThreshold}
             suffix="%"
@@ -310,6 +326,7 @@ function NewComparisonWorkspace({
           />
           <SettingSlider
             label="Mappable peptides"
+            tooltip="The minimum number of source peptides observed by MS that must also occur exactly in the best-match protein. This connects the sequence crosswalk to evidence that was actually detected in the sample."
             detail="Minimum observed peptide overlap"
             value={settings.minimumMappablePeptides}
             min={0}

@@ -16,6 +16,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { HelpLabel } from "@/components/help-tooltip"
 import { ModeToggle } from "@/components/mode-toggle"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -49,12 +50,14 @@ export const Route = createFileRoute("/")({ component: App })
 
 function FilePicker({
   label,
+  tooltip,
   description,
   file,
   onFile,
   accent,
 }: {
   label: string
+  tooltip: string
   description: string
   file?: File
   onFile: (file: File) => void
@@ -113,7 +116,9 @@ function FilePicker({
           <UploadCloud className="size-5" />
         )}
       </span>
-      <p className="text-sm font-semibold">{label}</p>
+      <p className="text-sm font-semibold">
+        <HelpLabel tooltip={tooltip}>{label}</HelpLabel>
+      </p>
       {file ? (
         <>
           <p className="mt-2 max-w-full truncate font-mono text-xs text-primary">
@@ -285,6 +290,7 @@ function UploadWorkspace({
             <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
               <FilePicker
                 label="UniProt Old results"
+                tooltip="Choose the Skyline export produced by searching the raw MS data against the older FASTA database. For a controlled comparison, the raw files and search settings should match the New search; only the protein database should differ."
                 description="Archived CHO database search"
                 file={oldFile}
                 onFile={setOldFile}
@@ -292,6 +298,7 @@ function UploadWorkspace({
               />
               <FilePicker
                 label="UniProt New results"
+                tooltip="Choose the Skyline export produced from the same raw MS data and search settings, but using the newer FASTA database. The app treats this workbook as the New side of every cross-database match."
                 description="Updated CHO database search"
                 file={newFile}
                 onFile={setNewFile}
@@ -301,7 +308,11 @@ function UploadWorkspace({
           </Card>
           <Card className="gap-5 shadow-none">
             <CardHeader>
-              <CardTitle>Import filter</CardTitle>
+              <CardTitle>
+                <HelpLabel tooltip="This filter determines which protein identifications are retained before identical sequences are grouped and cross-database matching begins. Filtering first keeps low-evidence proteins from becoming comparison candidates.">
+                  Import filter
+                </HelpLabel>
+              </CardTitle>
               <CardDescription>
                 Applied independently to each accession before grouping
                 identical sequences.
@@ -310,12 +321,17 @@ function UploadWorkspace({
             <CardContent className="space-y-5">
               <div>
                 <div className="flex items-center justify-between">
-                  <Label>Minimum unique peptides</Label>
+                  <Label>
+                    <HelpLabel tooltip="A peptide is counted as unique-by-position using its unmodified sequence plus its start and end positions in the protein. Proteins below this count are excluded before sequence grouping and comparison, reducing weak identifications.">
+                      Minimum unique peptides
+                    </HelpLabel>
+                  </Label>
                   <span className="rounded-md bg-muted px-2 py-1 font-mono text-xs font-semibold">
                     {settings.minimumPeptides}
                   </span>
                 </div>
                 <Slider
+                  aria-label="Minimum unique peptides"
                   className="mt-4"
                   value={[settings.minimumPeptides]}
                   min={1}
