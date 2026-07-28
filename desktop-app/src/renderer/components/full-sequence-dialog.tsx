@@ -267,7 +267,7 @@ export function FullSequenceDialog({
             <Plus />
           </Button>
           <span className="w-12 text-right font-mono text-xs tabular-nums">
-            {zoom}%
+            {zoom.toFixed(1)}%
           </span>
           <Button
             type="button"

@@ -191,6 +191,229 @@ function project(rows: ComparisonRow[]): ComparisonProject {
 }
 
 describe("comparison table grouping", () => {
+  it("labels both toolbars and places peptide evidence before sequence metrics", () => {
+    const oldProtein = protein("old", "OLD-1", "ABCDE", [
+      peptide("ABC", 1, 10),
+    ]);
+    const newProtein = protein("new", "NEW-1", "ABCDE", [
+      peptide("ABC", 1, 20),
+    ]);
+
+    render(
+      <ComparisonTable
+        project={project([
+          comparison("one", oldProtein, newProtein, "exact", 100),
+        ])}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Filter by")).toBeTruthy();
+    expect(screen.getByText("Group by")).toBeTruthy();
+    expect(screen.getByText("Sort by")).toBeTruthy();
+    expect(
+      screen.queryByText("Facet counts update with other active filters"),
+    ).toBeNull();
+    const assessmentFilter = screen.getByRole("button", {
+      name: "Filter by Assessment",
+    });
+    expect(
+      assessmentFilter.querySelector('[aria-label="More information"]'),
+    ).toBeNull();
+
+    const headerElements = screen.getAllByRole("columnheader");
+    const headers = headerElements.map((header) => header.textContent ?? "");
+    const peptideHeader = headers.findIndex((header) =>
+      header.includes("Peptide match"),
+    );
+    const identityHeader = headers.findIndex((header) =>
+      header.includes("Identity"),
+    );
+    const coverageHeader = headers.findIndex((header) =>
+      header.includes("Coverage"),
+    );
+    expect(peptideHeader).toBeGreaterThan(-1);
+    expect(peptideHeader).toBeLessThan(identityHeader);
+    expect(identityHeader).toBeLessThan(coverageHeader);
+    expect(headers.some((header) => header.includes("Actions"))).toBe(true);
+    expect(headers.some((header) => header.includes("Details"))).toBe(false);
+    const actionsHeader = headerElements.find((header) =>
+      header.textContent?.includes("Actions"),
+    );
+    expect(actionsHeader?.dataset.pinned).toBe("end");
+    expect(actionsHeader?.style.position).toBe("sticky");
+    expect(actionsHeader?.className).toContain("[0.97]");
+    expect(actionsHeader?.className).not.toContain("backdrop-blur");
+    expect(
+      headerElements.filter((header) => header.dataset.pinned).length,
+    ).toBe(1);
+
+    const comparisonRow = screen.getByText("NEW-1").closest("tr");
+    expect(comparisonRow).toBeTruthy();
+    const cells = Array.from(comparisonRow!.querySelectorAll("td"));
+    expect(cells[3]?.textContent).toContain("1/1");
+    expect(cells[4]?.textContent).toContain("100%");
+    expect(cells[5]?.textContent).toContain("Old");
+    expect(cells[5]?.textContent).toContain("New");
+    expect(cells[6]?.dataset.pinned).toBe("end");
+    expect(cells[6]?.style.position).toBe("sticky");
+    expect(cells[6]?.className).toContain("[0.97]");
+    expect(cells[6]?.className).not.toContain("backdrop-blur");
+
+    expect(screen.queryByRole("button", { name: "Full Sequence" })).toBeNull();
+    const expandAll = screen.getByRole("button", {
+      name: "Expand all Old protein groups",
+    });
+    const collapseAll = screen.getByRole("button", {
+      name: "Collapse all Old protein groups",
+    });
+    expect((collapseAll as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(expandAll);
+    expect(screen.getByRole("button", { name: "Full Sequence" })).toBeTruthy();
+    fireEvent.click(collapseAll);
+    expect(screen.queryByRole("button", { name: "Full Sequence" })).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand comparison group" }),
+    );
+    expect(screen.getByRole("button", { name: "Inspect" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Full Sequence" }));
+    expect(screen.getByText("Full sequence explorer")).toBeTruthy();
+  });
+
+  it("controls multi-column sorting from the Sort by toolbar", () => {
+    const oldProtein = protein("old", "OLD-1", "ABCDE");
+    const newProtein = protein("new", "NEW-1", "ABCDE");
+
+    render(
+      <ComparisonTable
+        project={project([
+          comparison("one", oldProtein, newProtein, "exact", 100),
+        ])}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Change Peptide match sort to ascending",
+      }),
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Change Peptide match sort to descending",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reset sorting" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add sort" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Identity sort" }));
+    expect(
+      screen.getByRole("button", {
+        name: "Change Identity sort to ascending",
+      }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset sorting" }));
+    expect(
+      screen.queryByRole("button", { name: "Remove Identity sort" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: "Change Peptide match sort to ascending",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("shows every column by default and controls visibility from the columns menu", () => {
+    const oldProtein = protein("old", "OLD-1", "ABCDE");
+    const newProtein = protein("new", "NEW-1", "ABCDE");
+
+    render(
+      <ComparisonTable
+        project={project([
+          comparison("one", oldProtein, newProtein, "exact", 100),
+        ])}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    const headerLabels = () =>
+      screen
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent ?? "");
+    expect(headerLabels()).toHaveLength(7);
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose columns" }));
+    const identityToggle = screen.getByRole("checkbox", { name: "Identity" });
+    expect(identityToggle.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(identityToggle);
+    expect(headerLabels().some((header) => header.includes("Identity"))).toBe(
+      false,
+    );
+    expect(headerLabels()).toHaveLength(6);
+
+    fireEvent.click(identityToggle);
+    expect(headerLabels().some((header) => header.includes("Identity"))).toBe(
+      true,
+    );
+    expect(headerLabels()).toHaveLength(7);
+
+    expect(
+      screen
+        .getByRole("button", { name: "Pin Actions to right" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Pin Identity to left" }),
+    );
+    const pinnedIdentityHeader = screen
+      .getAllByRole("columnheader")
+      .find((header) => header.textContent?.includes("Identity"));
+    expect(pinnedIdentityHeader?.dataset.pinned).toBe("start");
+    expect(pinnedIdentityHeader?.style.position).toBe("sticky");
+
+    fireEvent.click(screen.getByRole("button", { name: "Unpin Identity" }));
+    const unpinnedIdentityHeader = screen
+      .getAllByRole("columnheader")
+      .find((header) => header.textContent?.includes("Identity"));
+    expect(unpinnedIdentityHeader?.dataset.pinned).toBeUndefined();
+  });
+
+  it("uses normalized substring matching for global protein searches", () => {
+    const alphaOld = protein("old", "ALPHA-KINASE", "ABCDE");
+    const alphaNew = protein("new", "ALPHA-KINASE-NEW", "ABCDE");
+    const betaOld = protein("old", "BETA-PROTEASE", "FGHIJ");
+    const betaNew = protein("new", "BETA-PROTEASE-NEW", "FGHIJ");
+
+    render(
+      <ComparisonTable
+        project={project([
+          comparison("alpha", alphaOld, alphaNew, "exact", 100),
+          comparison("beta", betaOld, betaNew, "exact", 100),
+        ])}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Search protein comparisons" }),
+      { target: { value: "alp kinse" } },
+    );
+
+    expect(screen.queryByText("ALPHA-KINASE")).toBeNull();
+    expect(screen.getByText("No proteins match these filters.")).toBeTruthy();
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Search protein comparisons" }),
+      { target: { value: "  ALPHA-KINASE  " } },
+    );
+
+    expect(screen.getByText("ALPHA-KINASE")).toBeTruthy();
+    expect(screen.queryByText("BETA-PROTEASE")).toBeNull();
+  });
+
   it("starts collapsed by Old protein and exposes candidates in biological order", () => {
     const oldProtein = protein("old", "OLD-1", "ABCDEFGHIJ", [
       peptide("ABC", 1, 10),
@@ -224,6 +447,12 @@ describe("comparison table grouping", () => {
 
     expect(screen.getAllByText("NEW-EXACT").length).toBeGreaterThan(0);
     expect(screen.getByText("NEW-RELATED")).toBeTruthy();
+    const relatedRow = screen.getByText("NEW-RELATED").closest("tr");
+    expect(relatedRow?.className).toContain("animate-in");
+    expect(
+      (relatedRow?.querySelector("td > div") as HTMLElement | null)?.style
+        .paddingLeft,
+    ).toBe("96px");
     expect(
       screen.getByRole("button", { name: "Collapse comparison group" }),
     ).toBeTruthy();
@@ -314,7 +543,8 @@ describe("dual-source comparison detail", () => {
     expect(
       screen.getByRole("slider", { name: "Full sequence viewport" }),
     ).toBeTruthy();
+    expect(screen.getByText("100.0%")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(screen.getByText("110%")).toBeTruthy();
+    expect(screen.getByText("110.0%")).toBeTruthy();
   });
 });

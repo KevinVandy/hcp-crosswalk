@@ -74,7 +74,7 @@ function MetricCard({
     violet: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
   };
   return (
-    <Card className="gap-4 shadow-none">
+    <Card className="gap-4">
       <CardContent className="flex items-start justify-between pt-6">
         <div>
           <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
@@ -158,7 +158,7 @@ function SettingsPanel({
     value: AnalysisSettings[TKey],
   ) => onChange({ ...settings, [key]: value });
   return (
-    <Card className="h-fit gap-5 shadow-none xl:sticky xl:top-5">
+    <Card className="h-fit gap-5 xl:sticky xl:top-5">
       <CardHeader className="border-b">
         <div className="flex items-center gap-2">
           <Settings2 className="size-4 text-primary" />
@@ -435,7 +435,7 @@ export function ProteinDashboard({
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card className="gap-4 shadow-none">
+        <Card className="gap-4">
           <CardHeader>
             <CardTitle>
               <HelpLabel tooltip="This chart partitions complete protein sequences before approximate matching. Old only and New only mean no exact full-sequence match was detected; those records can still have a close candidate in the other database.">
@@ -485,7 +485,7 @@ export function ProteinDashboard({
             </div>
           </CardContent>
         </Card>
-        <Card className="gap-4 shadow-none">
+        <Card className="gap-4">
           <CardHeader>
             <CardTitle>
               <HelpLabel tooltip="This chart classifies non-exact directional comparison rows using their saved alignment and mapped-peptide evidence. The counts can change with sensitivity settings, while the underlying candidate pairs and alignments remain fixed.">

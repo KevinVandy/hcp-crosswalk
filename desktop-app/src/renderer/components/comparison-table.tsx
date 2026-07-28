@@ -1,9 +1,13 @@
 import { useState } from "react";
+import type { CSSProperties } from "react";
 import {
   aggregationFn_max,
   columnFacetingFeature,
   columnFilteringFeature,
   columnGroupingFeature,
+  columnPinningFeature,
+  columnSizingFeature,
+  columnVisibilityFeature,
   constructAggregationFn,
   constructFilterFn,
   createColumnHelper,
@@ -16,6 +20,7 @@ import {
   createSortedRowModel,
   filterFn_arrHas,
   globalFilteringFeature,
+  metaHelper,
   rowAggregationFeature,
   rowExpandingFeature,
   rowPaginationFeature,
@@ -25,7 +30,14 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import type { Column, ReactTable, Row } from "@tanstack/react-table";
+import type {
+  Column,
+  ReactTable,
+  Row,
+  TableFeatures,
+} from "@tanstack/react-table";
+import { rankItem } from "@tanstack/match-sorter-utils";
+import type { RankingInfo } from "@tanstack/match-sorter-utils";
 import {
   ArrowDown,
   ArrowLeft,
@@ -36,16 +48,25 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDown,
+  ChevronsUp,
   ChevronsUpDown,
+  Columns3,
   Filter,
   Group,
+  Maximize2,
+  PanelLeft,
+  PanelRight,
+  PinOff,
   Plus,
   Search,
   X,
 } from "lucide-react";
 
 import { ClassificationBadge } from "@/components/classification-badge";
+import { FullSequenceDialog } from "@/components/full-sequence-dialog";
 import { HelpLabel, InfoTooltip } from "@/components/help-tooltip";
+import { TruncatedText } from "@/components/truncated-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,6 +75,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   Popover,
@@ -79,6 +101,7 @@ import {
 import {
   assessmentLabels,
   assessmentOrder,
+  buildNormalizedAlignment,
   compareAssessmentRank,
   compareBestCandidate,
   getNewProteinGroupKey,
@@ -102,29 +125,61 @@ const similarityBucketFilter = constructFilterFn({
     selectedBuckets.length === 0,
 });
 
-const proteinSearchFilter = constructFilterFn({
-  resolveFilterValue: (value) =>
-    String(value ?? "")
-      .trim()
-      .toLowerCase(),
-  filter: (_value, query: string, row) => {
-    const comparison = row.original as ComparisonRow;
-    const { oldProtein, newProtein } = normalizeComparisonSides(comparison);
-    return [
-      assessmentLabels[comparison.classification],
-      oldProtein?.accessions.join(" ") ?? "",
-      oldProtein?.descriptions.join(" ") ?? "",
-      oldProtein?.preferredNames.join(" ") ?? "",
-      newProtein?.accessions.join(" ") ?? "",
-      newProtein?.descriptions.join(" ") ?? "",
-      newProtein?.preferredNames.join(" ") ?? "",
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(query);
-  },
-  autoRemove: (value) => String(value ?? "").trim() === "",
-});
+interface ProteinSearchFilterMeta {
+  itemRank?: RankingInfo;
+}
+
+type ProteinSearchFeatures = TableFeatures & {
+  filterMeta: ProteinSearchFilterMeta;
+};
+
+const proteinSearchFilters = {
+  contains: constructFilterFn({
+    resolveFilterValue: (value) =>
+      String(value ?? "")
+        .trim()
+        .toLowerCase(),
+    filter: (_value, query: string, row) => {
+      const comparison = row.original as ComparisonRow;
+      const { oldProtein, newProtein } = normalizeComparisonSides(comparison);
+      return [
+        assessmentLabels[comparison.classification],
+        oldProtein?.accessions.join(" ") ?? "",
+        oldProtein?.descriptions.join(" ") ?? "",
+        oldProtein?.preferredNames.join(" ") ?? "",
+        newProtein?.accessions.join(" ") ?? "",
+        newProtein?.descriptions.join(" ") ?? "",
+        newProtein?.preferredNames.join(" ") ?? "",
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query);
+    },
+    autoRemove: (value) => String(value ?? "").trim() === "",
+  }),
+  fuzzy: constructFilterFn<ProteinSearchFeatures, ComparisonRow>({
+    resolveFilterValue: (value) => String(value ?? "").trim(),
+    filter: (_value, query: string, row, _columnId, addMeta) => {
+      const comparison = row.original as ComparisonRow;
+      const { oldProtein, newProtein } = normalizeComparisonSides(comparison);
+      const itemRank = rankItem(
+        [
+          assessmentLabels[comparison.classification],
+          oldProtein?.accessions.join(" ") ?? "",
+          oldProtein?.descriptions.join(" ") ?? "",
+          oldProtein?.preferredNames.join(" ") ?? "",
+          newProtein?.accessions.join(" ") ?? "",
+          newProtein?.descriptions.join(" ") ?? "",
+          newProtein?.preferredNames.join(" ") ?? "",
+        ].join(" "),
+        query,
+      );
+      addMeta?.({ itemRank });
+      return itemRank.passed;
+    },
+    autoRemove: (value) => String(value ?? "").trim() === "",
+  }),
+};
 
 const bestAssessmentAggregation = constructAggregationFn({
   aggregate: ({ rows }) =>
@@ -141,6 +196,9 @@ const bestCandidatePeptideAggregation = constructAggregationFn({
 });
 
 const comparisonFeatures = tableFeatures({
+  columnSizingFeature,
+  columnVisibilityFeature,
+  columnPinningFeature,
   columnFacetingFeature,
   columnFilteringFeature,
   globalFilteringFeature,
@@ -150,6 +208,7 @@ const comparisonFeatures = tableFeatures({
   rowExpandingFeature,
   rowPaginationFeature,
   filteredRowModel: createFilteredRowModel(),
+  filterMeta: metaHelper<ProteinSearchFilterMeta>(),
   facetedRowModel: createFacetedRowModel(),
   facetedUniqueValues: createFacetedUniqueValues(),
   groupedRowModel: createGroupedRowModel(),
@@ -209,6 +268,16 @@ const columns = columnHelper.columns([
       enableGlobalFilter: false,
     },
   ),
+  columnHelper.accessor("mappablePeptidePercent", {
+    id: "peptideMatch",
+    header: "Peptide match",
+    sortFn: "basic",
+    aggregationFn: "bestCandidatePeptide",
+    sortDescFirst: true,
+    enableGrouping: false,
+    enableColumnFilter: false,
+    enableGlobalFilter: false,
+  }),
   columnHelper.accessor((row) => row.metrics?.identity, {
     id: "identity",
     header: "Identity",
@@ -248,19 +317,11 @@ const columns = columnHelper.columns([
       enableGlobalFilter: false,
     },
   ),
-  columnHelper.accessor("mappablePeptidePercent", {
-    id: "peptideMatch",
-    header: "Peptide match",
-    sortFn: "basic",
-    aggregationFn: "bestCandidatePeptide",
-    sortDescFirst: true,
-    enableGrouping: false,
-    enableColumnFilter: false,
-    enableGlobalFilter: false,
-  }),
   columnHelper.display({
-    id: "open",
-    header: "Details",
+    id: "actions",
+    header: "Actions",
+    size: 260,
+    minSize: 260,
     enableSorting: false,
     enableGrouping: false,
     enableColumnFilter: false,
@@ -281,13 +342,156 @@ const headerTooltips: Record<string, string> = {
     "The cell shows Old and New coverage separately; the faceted bucket uses the lower of those two values so a short fragment does not look like a full-length match. Coverage is normalized for display and does not change the saved query/target metrics.",
   peptideMatch:
     "The stored directional mapped-peptide count and percentage used by the existing comparison row. The small basis label identifies whether Old or New supplied the source peptide denominator; sorting uses this unchanged percentage.",
-  open: "Opens the Old/New evidence, alignment, peptide table, metadata, and analyst review for this candidate. Inspecting or reviewing a row does not change the computed evidence.",
+  actions:
+    "Opens the complete comparison details or launches the full Old/New sequence explorer directly. Inspecting a row does not change its evidence or review state.",
 };
 
 type ComparisonTableInstance = ReactTable<
   typeof comparisonFeatures,
   ComparisonRow
 >;
+
+const columnVisibilityLabels: Record<string, string> = {
+  classification: "Assessment",
+  oldProtein: "Old protein",
+  newProtein: "New protein",
+  peptideMatch: "Peptide match",
+  identity: "Identity",
+  coverage: "Coverage",
+  actions: "Actions",
+};
+
+function ColumnVisibilityMenu({ table }: { table: ComparisonTableInstance }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Choose columns"
+            className="shrink-0 bg-card shadow-sm dark:shadow-none"
+          />
+        }
+      >
+        <Columns3 />
+      </PopoverTrigger>
+      <PopoverContent className="w-80 p-2" align="end">
+        <div className="border-b px-2 pb-2">
+          <p className="text-xs font-semibold">Columns</p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">
+            Choose which columns are visible and where they stay pinned.
+          </p>
+        </div>
+        <table.Subscribe
+          selector={(state) => ({
+            columnVisibility: state.columnVisibility,
+            columnPinning: state.columnPinning,
+          })}
+        >
+          {() => (
+            <div className="pt-1">
+              {table
+                .getAllLeafColumns()
+                .filter((column) => column.getCanHide() || column.getCanPin())
+                .map((column) => (
+                  <div
+                    key={column.id}
+                    className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                      <Checkbox
+                        checked={column.getIsVisible()}
+                        disabled={!column.getCanHide()}
+                        onCheckedChange={(checked) =>
+                          column.toggleVisibility(checked)
+                        }
+                      />
+                      <span className="truncate">
+                        {columnVisibilityLabels[column.id] ?? column.id}
+                      </span>
+                    </label>
+                    {column.getCanPin() && (
+                      <div className="flex shrink-0 items-center rounded-md border bg-background/70 p-0.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Pin ${columnVisibilityLabels[column.id] ?? column.id} to left`}
+                          aria-pressed={column.getIsPinned() === "start"}
+                          className="rounded-sm aria-pressed:bg-muted"
+                          onClick={() => column.pin("start")}
+                        >
+                          <PanelLeft />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Unpin ${columnVisibilityLabels[column.id] ?? column.id}`}
+                          aria-pressed={!column.getIsPinned()}
+                          className="rounded-sm aria-pressed:bg-muted"
+                          onClick={() => column.pin(false)}
+                        >
+                          <PinOff />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Pin ${columnVisibilityLabels[column.id] ?? column.id} to right`}
+                          aria-pressed={column.getIsPinned() === "end"}
+                          className="rounded-sm aria-pressed:bg-muted"
+                          onClick={() => column.pin("end")}
+                        >
+                          <PanelRight />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+            </div>
+          )}
+        </table.Subscribe>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function pinnedColumnStyles<TValue>(
+  column: Column<typeof comparisonFeatures, ComparisonRow, TValue>,
+  zIndex: number,
+): CSSProperties {
+  const pinned = column.getIsPinned();
+  return {
+    position: pinned ? "sticky" : "relative",
+    insetInlineStart:
+      pinned === "start" ? `${column.getStart("start")}px` : undefined,
+    insetInlineEnd:
+      pinned === "end" ? `${column.getAfter("end")}px` : undefined,
+    width: pinned ? `${column.getSize()}px` : undefined,
+    minWidth: pinned ? `${column.getSize()}px` : undefined,
+    zIndex: pinned ? zIndex : undefined,
+  };
+}
+
+function pinnedColumnClasses<TValue>(
+  column: Column<typeof comparisonFeatures, ComparisonRow, TValue>,
+  surface: "header" | "grouped" | "row",
+) {
+  const pinned = column.getIsPinned();
+  if (!pinned) return undefined;
+  return cn(
+    pinned === "start" && "border-r shadow-[8px_0_12px_-12px_rgb(0_0_0/0.5)]",
+    pinned === "end" && "border-l shadow-[-8px_0_12px_-12px_rgb(0_0_0/0.5)]",
+    surface === "header" && "bg-card/[0.97]",
+    surface === "grouped" &&
+      "bg-[color-mix(in_oklab,var(--muted)_60%,var(--card))]/[0.97] group-hover/row:bg-[color-mix(in_oklab,var(--muted)_75%,var(--card))]/[0.97]",
+    surface === "row" &&
+      "bg-card/[0.97] group-hover/row:bg-[color-mix(in_oklab,var(--muted)_20%,var(--card))]/[0.97]",
+  );
+}
 
 function FacetedColumnFilter<TValue>({
   table,
@@ -296,7 +500,6 @@ function FacetedColumnFilter<TValue>({
   formatValue = (value) => value,
   optionOrder,
   searchable = true,
-  tooltip,
 }: {
   table: ComparisonTableInstance;
   column: Column<typeof comparisonFeatures, ComparisonRow, TValue>;
@@ -304,7 +507,6 @@ function FacetedColumnFilter<TValue>({
   formatValue?: (value: string) => string;
   optionOrder?: ReadonlyArray<string>;
   searchable?: boolean;
-  tooltip: string;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -372,14 +574,17 @@ function FacetedColumnFilter<TValue>({
                 <Button
                   type="button"
                   size="sm"
-                  variant={selected.size ? "secondary" : "outline"}
-                  className="max-w-52 justify-between"
+                  variant="outline"
+                  aria-label={`Filter by ${label}`}
+                  className={cn(
+                    "max-w-52 justify-between border-foreground/15 bg-card shadow-sm hover:bg-card/80 aria-expanded:bg-card dark:bg-card dark:hover:bg-card/90 dark:aria-expanded:bg-card dark:shadow-none",
+                    selected.size &&
+                      "border-primary/40 bg-primary/10 dark:bg-primary/15",
+                  )}
                 />
               }
             >
-              <Filter />
               <span className="truncate">{label}</span>
-              <InfoTooltip content={tooltip} />
               {selected.size > 0 && (
                 <Badge
                   variant="secondary"
@@ -505,7 +710,7 @@ function GroupingToolbar({ table }: { table: ComparisonTableInstance }) {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+    <div className="flex flex-wrap items-center gap-2 px-4 py-3">
       <HelpLabel tooltip="Grouping reorganizes the currently visible comparison rows into expandable folders; it does not remove evidence or recalculate matches. Groups are nested from left to right, and filters are applied before the groups are built.">
         <span className="flex items-center gap-1.5 text-xs font-medium">
           <Group className="size-3.5 text-primary" />
@@ -515,7 +720,7 @@ function GroupingToolbar({ table }: { table: ComparisonTableInstance }) {
       {grouping.map((columnId, index) => (
         <div
           key={columnId}
-          className="flex h-8 items-center rounded-full border bg-secondary pl-3 text-xs font-medium text-secondary-foreground"
+          className="flex h-8 items-center rounded-full border border-foreground/15 bg-card pl-3 text-xs font-medium text-card-foreground shadow-sm dark:shadow-none"
         >
           <span>{groupingLabels[columnId] ?? columnId}</span>
           <button
@@ -553,7 +758,14 @@ function GroupingToolbar({ table }: { table: ComparisonTableInstance }) {
       {available.length > 0 && (
         <Popover open={addOpen} onOpenChange={setAddOpen}>
           <PopoverTrigger
-            render={<Button type="button" variant="outline" size="sm" />}
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="border-foreground/15 bg-card shadow-sm dark:bg-card dark:shadow-none"
+              />
+            }
           >
             <Plus />
             Add group
@@ -588,6 +800,182 @@ function GroupingToolbar({ table }: { table: ComparisonTableInstance }) {
       {!grouping.length && (
         <span className="text-[10px] text-muted-foreground">
           Comparisons are ungrouped.
+        </span>
+      )}
+    </div>
+  );
+}
+
+const sortingLabels: Record<string, string> = {
+  classification: "Assessment",
+  oldProtein: "Old protein",
+  newProtein: "New protein",
+  peptideMatch: "Peptide match",
+  identity: "Identity",
+  coverage: "Coverage",
+};
+
+const sortingOptions = [
+  "classification",
+  "oldProtein",
+  "newProtein",
+  "peptideMatch",
+  "identity",
+  "coverage",
+] as const;
+
+const descendingSortDefaults = new Set([
+  "peptideMatch",
+  "identity",
+  "coverage",
+]);
+
+function SortingToolbar({ table }: { table: ComparisonTableInstance }) {
+  const [addOpen, setAddOpen] = useState(false);
+  const sorting = table.state.sorting;
+  const available = sortingOptions.filter(
+    (columnId) => !sorting.some((sort) => sort.id === columnId),
+  );
+  const defaultSorting =
+    sorting.length === 2 &&
+    sorting[0]?.id === "classification" &&
+    sorting[0].desc === false &&
+    sorting[1]?.id === "peptideMatch" &&
+    sorting[1].desc === true;
+
+  const move = (index: number, direction: -1 | 1) => {
+    const next = [...sorting];
+    const target = index + direction;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    table.setSorting(next);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+      <HelpLabel tooltip="Sorting ranks rows within their current grouping. Sort pills are applied from left to right; changing them does not alter evidence, assessments, or saved comparisons.">
+        <span className="flex items-center gap-1.5 text-xs font-medium">
+          <ArrowUpDown className="size-3.5 text-primary" />
+          Sort by
+        </span>
+      </HelpLabel>
+      {sorting.map((sort, index) => {
+        const label = sortingLabels[sort.id] ?? sort.id;
+        const nextDirection = sort.desc ? "ascending" : "descending";
+        return (
+          <div
+            key={sort.id}
+            className="flex h-8 items-center rounded-full border border-foreground/15 bg-card pl-1 text-xs font-medium text-card-foreground shadow-sm dark:shadow-none"
+          >
+            <button
+              type="button"
+              className="flex h-full items-center gap-1.5 rounded-full px-2 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              aria-label={`Change ${label} sort to ${nextDirection}`}
+              onClick={() =>
+                table.setSorting(
+                  sorting.map((current, currentIndex) =>
+                    currentIndex === index
+                      ? { ...current, desc: !current.desc }
+                      : current,
+                  ),
+                )
+              }
+            >
+              {sort.desc ? (
+                <ArrowDown className="size-3" />
+              ) : (
+                <ArrowUp className="size-3" />
+              )}
+              <span>{label}</span>
+              <span className="font-mono text-[9px] text-muted-foreground">
+                {index + 1}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="rounded-full p-1 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-35"
+              aria-label={`Move ${label} sort left`}
+              disabled={index === 0}
+              onClick={() => move(index, -1)}
+            >
+              <ChevronLeft className="size-3" />
+            </button>
+            <button
+              type="button"
+              className="rounded-full p-1 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-35"
+              aria-label={`Move ${label} sort right`}
+              disabled={index === sorting.length - 1}
+              onClick={() => move(index, 1)}
+            >
+              <ChevronRight className="size-3" />
+            </button>
+            <button
+              type="button"
+              className="mr-1 rounded-full p-1 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              aria-label={`Remove ${label} sort`}
+              onClick={() =>
+                table.setSorting(
+                  sorting.filter((_, currentIndex) => currentIndex !== index),
+                )
+              }
+            >
+              <X className="size-3" />
+            </button>
+          </div>
+        );
+      })}
+      {available.length > 0 && (
+        <Popover open={addOpen} onOpenChange={setAddOpen}>
+          <PopoverTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="border-foreground/15 bg-card shadow-sm dark:bg-card dark:shadow-none"
+              />
+            }
+          >
+            <Plus />
+            Add sort
+          </PopoverTrigger>
+          <PopoverContent className="w-52 p-1.5" align="start">
+            {available.map((columnId) => (
+              <button
+                key={columnId}
+                type="button"
+                aria-label={`Add ${sortingLabels[columnId]} sort`}
+                className="flex w-full items-center rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                onClick={() => {
+                  table.setSorting([
+                    ...sorting,
+                    {
+                      id: columnId,
+                      desc: descendingSortDefaults.has(columnId),
+                    },
+                  ]);
+                  setAddOpen(false);
+                }}
+              >
+                {sortingLabels[columnId]}
+              </button>
+            ))}
+          </PopoverContent>
+        </Popover>
+      )}
+      {!defaultSorting && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => table.resetSorting()}
+        >
+          Reset sorting
+        </Button>
+      )}
+      {!sorting.length && (
+        <span className="text-[10px] text-muted-foreground">
+          Rows keep their source order.
         </span>
       )}
     </div>
@@ -657,15 +1045,18 @@ export function ComparisonTable({
   project: ComparisonProject;
   onSelect: (row: ComparisonRow) => void;
 }) {
+  const [sequenceRow, setSequenceRow] = useState<ComparisonRow>();
   const table = useTable({
     features: comparisonFeatures,
     columns,
     data: project.rows,
-    globalFilterFn: proteinSearchFilter,
+    globalFilterFn: proteinSearchFilters.contains,
     groupedColumnMode: false,
     paginateExpandedRows: false,
     initialState: {
       grouping: ["oldProtein"],
+      columnVisibility: {},
+      columnPinning: { start: [], end: ["actions"] },
       expanded: {},
       sorting: [
         { id: "classification", desc: false },
@@ -681,9 +1072,12 @@ export function ComparisonTable({
     ? table.getGroupedRowModel().rows.length
     : filteredComparisonCount;
   const pageUnit = table.state.grouping.length ? "groups" : "comparisons";
+  const sequenceSides = sequenceRow
+    ? normalizeComparisonSides(sequenceRow)
+    : undefined;
 
   return (
-    <Card className="min-w-0 gap-0 overflow-hidden shadow-none">
+    <Card className="min-w-0 gap-0 overflow-hidden">
       <CardHeader className="border-b">
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
           <div>
@@ -698,139 +1092,179 @@ export function ComparisonTable({
               · {filteredComparisonCount.toLocaleString()} comparison rows
             </CardDescription>
           </div>
-          <div className="relative">
-            <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <span className="absolute top-1/2 right-2.5 z-10 -translate-y-1/2">
-              <InfoTooltip content="Searches assessments, accessions, preferred names, and descriptions from both Old and New records. Matching occurs before grouping, so a folder remains visible only when at least one candidate inside it matches." />
-            </span>
-            <Input
-              value={String(table.state.globalFilter ?? "")}
-              onChange={(event) => table.setGlobalFilter(event.target.value)}
-              placeholder="Search Old or New protein"
-              aria-label="Search protein comparisons"
-              className="w-full pr-8 pl-8 sm:w-80"
-            />
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <span className="absolute top-1/2 right-2.5 z-10 -translate-y-1/2">
+                <InfoTooltip content="Searches assessments, accessions, preferred names, and descriptions from both Old and New records. Matching occurs before grouping, so a folder remains visible only when at least one candidate inside it matches." />
+              </span>
+              <Input
+                value={String(table.state.globalFilter ?? "")}
+                onChange={(event) => table.setGlobalFilter(event.target.value)}
+                placeholder="Search Old or New protein"
+                aria-label="Search protein comparisons"
+                className="w-full pr-8 pl-8 sm:w-80"
+              />
+            </div>
+            <ColumnVisibilityMenu table={table} />
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-4">
-          <FacetedColumnFilter
-            table={table}
-            column={table.getColumn("classification")!}
-            label="Assessment"
-            tooltip="Assessment filters the current computed relationship calls. It hides rows before folders are formed and does not change the thresholds or recalculate any call."
-            optionOrder={assessmentOrder}
-            formatValue={(value) =>
-              assessmentLabels[value as keyof typeof assessmentLabels]
-            }
-          />
-          <FacetedColumnFilter
-            table={table}
-            column={table.getColumn("oldProtein")!}
-            label="Old protein"
-            tooltip="Filters by the accession of the normalized Old database record. This is the default grouping anchor even when the original saved row used New as its query."
-          />
-          <FacetedColumnFilter
-            table={table}
-            column={table.getColumn("newProtein")!}
-            label="New protein"
-            tooltip="Filters by the accession of the normalized New candidate. Several New candidates can remain beneath one Old-protein folder."
-          />
-          <FacetedColumnFilter
-            table={table}
-            column={table.getColumn("identity")!}
-            label="Identity range"
-            tooltip="Identity buckets use the percentage of aligned positions that match exactly. Because a short region can be highly identical, use this together with the normalized coverage filter."
-            searchable={false}
-            optionOrder={similarityBucketOrder}
-            formatValue={(value) =>
-              similarityBucketLabels[value as SimilarityBucket]
-            }
-          />
-          <FacetedColumnFilter
-            table={table}
-            column={table.getColumn("coverage")!}
-            label="Coverage range"
-            tooltip="Coverage buckets use the lower of Old and New full-sequence coverage for display filtering. This conservative view helps find candidates where only a fragment of one protein aligns, without changing the stored alignment metrics."
-            searchable={false}
-            optionOrder={similarityBucketOrder}
-            formatValue={(value) =>
-              similarityBucketLabels[value as SimilarityBucket]
-            }
-          />
-          {(table.state.columnFilters.length > 0 ||
-            Boolean(table.state.globalFilter)) && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                table.resetColumnFilters(true);
-                table.setGlobalFilter("");
-              }}
-            >
-              Clear all filters
-            </Button>
-          )}
-          <span className="ml-auto hidden text-[10px] text-muted-foreground xl:inline">
-            Facet counts update with other active filters
-          </span>
-        </div>
+        <div className="mt-4 -mx-4 -mb-4 divide-y bg-muted/60 border-t">
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+            <HelpLabel tooltip="Filters narrow the visible comparison rows before grouping. They do not change evidence thresholds, recalculate assessments, or modify saved comparisons.">
+              <span className="flex items-center gap-1.5 text-xs font-medium">
+                <Filter className="size-3.5 text-primary" />
+                Filter by
+              </span>
+            </HelpLabel>
+            <FacetedColumnFilter
+              table={table}
+              column={table.getColumn("classification")!}
+              label="Assessment"
+              optionOrder={assessmentOrder}
+              formatValue={(value) =>
+                assessmentLabels[value as keyof typeof assessmentLabels]
+              }
+            />
+            <FacetedColumnFilter
+              table={table}
+              column={table.getColumn("oldProtein")!}
+              label="Old protein"
+            />
+            <FacetedColumnFilter
+              table={table}
+              column={table.getColumn("newProtein")!}
+              label="New protein"
+            />
+            <FacetedColumnFilter
+              table={table}
+              column={table.getColumn("identity")!}
+              label="Identity range"
+              searchable={false}
+              optionOrder={similarityBucketOrder}
+              formatValue={(value) =>
+                similarityBucketLabels[value as SimilarityBucket]
+              }
+            />
+            <FacetedColumnFilter
+              table={table}
+              column={table.getColumn("coverage")!}
+              label="Coverage range"
+              searchable={false}
+              optionOrder={similarityBucketOrder}
+              formatValue={(value) =>
+                similarityBucketLabels[value as SimilarityBucket]
+              }
+            />
+            {(table.state.columnFilters.length > 0 ||
+              Boolean(table.state.globalFilter)) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  table.resetColumnFilters(true);
+                  table.setGlobalFilter("");
+                }}
+              >
+                Clear all filters
+              </Button>
+            )}
+          </div>
 
-        <GroupingToolbar table={table} />
+          <GroupingToolbar table={table} />
+          <SortingToolbar table={table} />
+        </div>
       </CardHeader>
 
       <div className="overflow-x-auto">
         <Table className="min-w-[1060px]">
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
+              <TableRow key={headerGroup.id} className="bg-card">
                 {headerGroup.headers.map((header) => (
                   <TableHead
                     key={header.id}
+                    data-pinned={header.column.getIsPinned() || undefined}
+                    style={pinnedColumnStyles(header.column, 20)}
                     className={cn(
                       ["identity", "coverage", "peptideMatch"].includes(
                         header.id,
                       ) && "text-right",
+                      pinnedColumnClasses(header.column, "header"),
                     )}
                   >
-                    {header.isPlaceholder ? null : header.column.getCanSort() ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
+                    {header.isPlaceholder ? null : (
+                      <div
                         className={cn(
-                          "-mx-2 font-medium",
+                          "flex items-center gap-1",
                           ["identity", "coverage", "peptideMatch"].includes(
                             header.id,
-                          ) && "ml-auto",
+                          ) && "justify-end",
                         )}
-                        title="Sort this column; hold Shift for multi-sort"
-                        onClick={(event) =>
-                          header.column.toggleSorting(undefined, event.shiftKey)
-                        }
                       >
-                        <HelpLabel tooltip={headerTooltips[header.id]}>
-                          <table.FlexRender header={header} />
-                        </HelpLabel>
-                        {header.column.getIsSorted() === "asc" ? (
-                          <ArrowUp />
-                        ) : header.column.getIsSorted() === "desc" ? (
-                          <ArrowDown />
+                        {header.column.getCanSort() ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="-mx-2 font-medium"
+                            title="Sort this column; hold Shift for multi-sort"
+                            onClick={(event) =>
+                              header.column.toggleSorting(
+                                undefined,
+                                event.shiftKey,
+                              )
+                            }
+                          >
+                            <HelpLabel tooltip={headerTooltips[header.id]}>
+                              <table.FlexRender header={header} />
+                            </HelpLabel>
+                            {header.column.getIsSorted() === "asc" ? (
+                              <ArrowUp />
+                            ) : header.column.getIsSorted() === "desc" ? (
+                              <ArrowDown />
+                            ) : (
+                              <ArrowUpDown className="text-muted-foreground/60" />
+                            )}
+                            {header.column.getIsSorted() &&
+                              table.state.sorting.length > 1 && (
+                                <span className="font-mono text-[9px] text-muted-foreground">
+                                  {header.column.getSortIndex() + 1}
+                                </span>
+                              )}
+                          </Button>
                         ) : (
-                          <ArrowUpDown className="text-muted-foreground/60" />
+                          <HelpLabel tooltip={headerTooltips[header.id]}>
+                            <table.FlexRender header={header} />
+                          </HelpLabel>
                         )}
-                        {header.column.getIsSorted() &&
-                          table.state.sorting.length > 1 && (
-                            <span className="font-mono text-[9px] text-muted-foreground">
-                              {header.column.getSortIndex() + 1}
-                            </span>
-                          )}
-                      </Button>
-                    ) : (
-                      <HelpLabel tooltip={headerTooltips[header.id]}>
-                        <table.FlexRender header={header} />
-                      </HelpLabel>
+                        {header.column.getIsGrouped() && (
+                          <div className="ml-auto flex items-center gap-0.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={`Expand all ${columnVisibilityLabels[header.id] ?? header.id} groups`}
+                              disabled={table.getIsAllRowsExpanded()}
+                              onClick={() => table.toggleAllRowsExpanded(true)}
+                            >
+                              <ChevronsDown />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={`Collapse all ${columnVisibilityLabels[header.id] ?? header.id} groups`}
+                              disabled={!table.getIsSomeRowsExpanded()}
+                              onClick={() => table.toggleAllRowsExpanded(false)}
+                            >
+                              <ChevronsUp />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </TableHead>
                 ))}
@@ -846,13 +1280,18 @@ export function ComparisonTable({
               const candidateCount = grouped
                 ? countLeafRows(tableRow.subRows)
                 : 1;
+              const visibleCells = tableRow.getVisibleCellsByColumnId();
+              const pinnedSurface = grouped ? "grouped" : "row";
               return (
                 <TableRow
                   key={tableRow.id}
                   className={cn(
+                    "group/row",
                     grouped
                       ? "cursor-pointer bg-muted/60 hover:bg-muted/75"
-                      : "cursor-pointer hover:bg-muted/20",
+                      : "cursor-pointer bg-card hover:bg-muted/20",
+                    tableRow.depth > 0 &&
+                      "animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-out motion-reduce:animate-none",
                   )}
                   onClick={() => {
                     if (grouped) {
@@ -862,124 +1301,277 @@ export function ComparisonTable({
                     onSelect(comparison);
                   }}
                 >
-                  <TableCell>
-                    <div
-                      className="flex items-center gap-2"
-                      style={{ paddingLeft: tableRow.depth * 112 }}
-                    >
-                      {grouped && (
-                        <>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={
-                              tableRow.getIsExpanded()
-                                ? "Collapse comparison group"
-                                : "Expand comparison group"
-                            }
-                            aria-expanded={tableRow.getIsExpanded()}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              tableRow.toggleExpanded();
-                            }}
-                          >
-                            {tableRow.getIsExpanded() ? (
-                              <ChevronDown />
-                            ) : (
-                              <ChevronRight />
-                            )}
-                          </Button>
-                          <span className="font-mono text-[10px] text-muted-foreground">
-                            ({candidateCount.toLocaleString()})
-                          </span>
-                        </>
+                  {visibleCells.classification && (
+                    <TableCell
+                      data-pinned={
+                        visibleCells.classification.column.getIsPinned() ||
+                        undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.classification.column,
+                        10,
                       )}
-                      <ClassificationBadge row={comparison} />
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div
-                      className="flex min-w-0 items-start gap-2"
-                      style={{
-                        paddingLeft: grouped
-                          ? tableRow.depth * 10
-                          : Math.max(0, tableRow.depth - 1) * 12,
-                      }}
-                    >
-                      {!grouped && tableRow.depth > 0 && (
-                        <span className="mt-0.5 text-muted-foreground">↳</span>
+                      className={pinnedColumnClasses(
+                        visibleCells.classification.column,
+                        pinnedSurface,
                       )}
-                      <div className="min-w-0">
-                        <p className="max-w-52 truncate font-mono text-xs font-semibold">
-                          {sides.oldProtein?.accessions[0] ??
-                            "No Old candidate"}
-                        </p>
-                        <p className="mt-0.5 max-w-52 truncate text-xs text-muted-foreground">
-                          {sides.oldProtein?.descriptions[0] ??
-                            "No Old protein record"}
-                        </p>
+                    >
+                      <div
+                        className="flex items-center gap-2"
+                        style={{ paddingLeft: tableRow.depth * 96 }}
+                      >
                         {grouped && (
-                          <p className="mt-1 text-[9px] text-muted-foreground">
-                            {groupingLabels[tableRow.groupingColumnId ?? ""] ??
-                              "Group"}{" "}
-                            · {candidateCount.toLocaleString()} candidate
-                            {candidateCount === 1 ? "" : "s"}
-                          </p>
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={
+                                tableRow.getIsExpanded()
+                                  ? "Collapse comparison group"
+                                  : "Expand comparison group"
+                              }
+                              aria-expanded={tableRow.getIsExpanded()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                tableRow.toggleExpanded();
+                              }}
+                            >
+                              {tableRow.getIsExpanded() ? (
+                                <ChevronDown />
+                              ) : (
+                                <ChevronRight />
+                              )}
+                            </Button>
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              ({candidateCount.toLocaleString()})
+                            </span>
+                          </>
                         )}
+                        <ClassificationBadge row={comparison} />
                       </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <p className="max-w-52 truncate font-mono text-xs">
-                      {sides.newProtein?.accessions[0] ?? "No New candidate"}
-                    </p>
-                    <p className="mt-0.5 max-w-52 truncate text-xs text-muted-foreground">
-                      {sides.newProtein
-                        ? `${sides.newProtein.length.toLocaleString()} aa · ${sides.newProtein.descriptions[0] ?? ""}`
-                        : "—"}
-                    </p>
-                    {grouped && (
-                      <p className="mt-1 text-[9px] text-primary">
-                        Best candidate under current sort
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right font-mono text-xs tabular-nums">
-                    {comparison.metrics
-                      ? `${formatNumber(comparison.metrics.identity, 1)}%`
-                      : "—"}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <CoverageCell row={comparison} />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <PeptideMatchCell row={comparison} />
-                  </TableCell>
-                  <TableCell>
-                    {grouped ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onSelect(comparison);
+                    </TableCell>
+                  )}
+                  {visibleCells.oldProtein && (
+                    <TableCell
+                      data-pinned={
+                        visibleCells.oldProtein.column.getIsPinned() ||
+                        undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.oldProtein.column,
+                        10,
+                      )}
+                      className={pinnedColumnClasses(
+                        visibleCells.oldProtein.column,
+                        pinnedSurface,
+                      )}
+                    >
+                      <div
+                        className="flex min-w-0 items-start gap-2"
+                        style={{
+                          paddingLeft: grouped
+                            ? tableRow.depth * 10
+                            : Math.max(0, tableRow.depth - 1) * 12,
                         }}
                       >
-                        Inspect best
-                      </Button>
-                    ) : (
-                      <ChevronRight className="size-4 text-muted-foreground" />
-                    )}
-                  </TableCell>
+                        {!grouped && tableRow.depth > 0 && (
+                          <span className="mt-0.5 text-muted-foreground">
+                            ↳
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <TruncatedText
+                            text={
+                              sides.oldProtein?.accessions[0] ??
+                              "No Old candidate"
+                            }
+                            className="max-w-52 font-mono text-xs font-semibold"
+                          />
+                          <TruncatedText
+                            text={
+                              sides.oldProtein?.descriptions[0] ??
+                              "No Old protein record"
+                            }
+                            className="mt-0.5 max-w-52 text-xs text-muted-foreground"
+                          />
+                          {grouped && (
+                            <p className="mt-1 text-[9px] text-muted-foreground">
+                              {groupingLabels[
+                                tableRow.groupingColumnId ?? ""
+                              ] ?? "Group"}{" "}
+                              · {candidateCount.toLocaleString()} candidate
+                              {candidateCount === 1 ? "" : "s"}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </TableCell>
+                  )}
+                  {visibleCells.newProtein && (
+                    <TableCell
+                      data-pinned={
+                        visibleCells.newProtein.column.getIsPinned() ||
+                        undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.newProtein.column,
+                        10,
+                      )}
+                      className={pinnedColumnClasses(
+                        visibleCells.newProtein.column,
+                        pinnedSurface,
+                      )}
+                    >
+                      <TruncatedText
+                        text={
+                          sides.newProtein?.accessions[0] ?? "No New candidate"
+                        }
+                        className="max-w-52 font-mono text-xs"
+                      />
+                      <TruncatedText
+                        text={
+                          sides.newProtein
+                            ? `${sides.newProtein.length.toLocaleString()} aa · ${sides.newProtein.descriptions[0] ?? ""}`
+                            : "—"
+                        }
+                        className="mt-0.5 max-w-52 text-xs text-muted-foreground"
+                      />
+                      {grouped && (
+                        <p className="mt-1 text-[9px] text-primary">
+                          Best candidate under current sort
+                        </p>
+                      )}
+                    </TableCell>
+                  )}
+                  {visibleCells.peptideMatch && (
+                    <TableCell
+                      data-pinned={
+                        visibleCells.peptideMatch.column.getIsPinned() ||
+                        undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.peptideMatch.column,
+                        10,
+                      )}
+                      className={cn(
+                        "text-right",
+                        pinnedColumnClasses(
+                          visibleCells.peptideMatch.column,
+                          pinnedSurface,
+                        ),
+                      )}
+                    >
+                      <PeptideMatchCell row={comparison} />
+                    </TableCell>
+                  )}
+                  {visibleCells.identity && (
+                    <TableCell
+                      data-pinned={
+                        visibleCells.identity.column.getIsPinned() || undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.identity.column,
+                        10,
+                      )}
+                      className={cn(
+                        "text-right font-mono text-xs tabular-nums",
+                        pinnedColumnClasses(
+                          visibleCells.identity.column,
+                          pinnedSurface,
+                        ),
+                      )}
+                    >
+                      {comparison.metrics
+                        ? `${formatNumber(comparison.metrics.identity, 1)}%`
+                        : "—"}
+                    </TableCell>
+                  )}
+                  {visibleCells.coverage && (
+                    <TableCell
+                      data-pinned={
+                        visibleCells.coverage.column.getIsPinned() || undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.coverage.column,
+                        10,
+                      )}
+                      className={cn(
+                        "text-right",
+                        pinnedColumnClasses(
+                          visibleCells.coverage.column,
+                          pinnedSurface,
+                        ),
+                      )}
+                    >
+                      <CoverageCell row={comparison} />
+                    </TableCell>
+                  )}
+                  {visibleCells.actions && (
+                    <TableCell
+                      data-pinned={
+                        visibleCells.actions.column.getIsPinned() || undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.actions.column,
+                        10,
+                      )}
+                      className={pinnedColumnClasses(
+                        visibleCells.actions.column,
+                        pinnedSurface,
+                      )}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {grouped ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onSelect(comparison);
+                            }}
+                          >
+                            Inspect best
+                          </Button>
+                        ) : (
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onSelect(comparison);
+                              }}
+                            >
+                              Inspect
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              disabled={!sides.oldProtein || !sides.newProtein}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSequenceRow(comparison);
+                              }}
+                            >
+                              <Maximize2 />
+                              Full Sequence
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
+                  )}
                 </TableRow>
               );
             })}
             {!table.getRowModel().rows.length && (
               <TableRow>
                 <TableCell
-                  colSpan={7}
+                  colSpan={table.getVisibleLeafColumns().length}
                   className="h-32 text-center text-muted-foreground"
                 >
                   No proteins match these filters.
@@ -1052,6 +1644,18 @@ export function ComparisonTable({
           </Button>
         </div>
       </div>
+
+      {sequenceRow && sequenceSides && (
+        <FullSequenceDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setSequenceRow(undefined);
+          }}
+          alignment={buildNormalizedAlignment(sequenceRow)}
+          oldProtein={sequenceSides.oldProtein}
+          newProtein={sequenceSides.newProtein}
+        />
+      )}
     </Card>
   );
 }

@@ -150,6 +150,9 @@ importers:
       '@fontsource-variable/inter':
         specifier: ^5.3.0
         version: 5.3.0
+      '@tanstack/match-sorter-utils':
+        specifier: 9.0.0-beta.53
+        version: 9.0.0-beta.53
       '@tanstack/react-table':
         specifier: 9.0.0-beta.55
         version: 9.0.0-beta.55(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -1337,6 +1340,10 @@ packages:
   '@tanstack/history@1.162.0':
     resolution: {integrity: sha512-79pf/RkhteYZTRgcR4F9kbk84P2N8rugQJswxfIqovlbRiT3yI7eBE+5QorIrZaOKktsgzRlXh1l/du/xpl4iA==}
     engines: {node: '>=20.19'}
+
+  '@tanstack/match-sorter-utils@9.0.0-beta.53':
+    resolution: {integrity: sha512-qg3v39Fi8ijPcGnlzGYZHLk7ZlfLpPchHKeZDp88shxTOTedGwk1lZShNHNvK9r1rIx+u3iz3NyN+leBtSU6LQ==}
+    engines: {node: '>=20'}
 
   '@tanstack/query-core@5.101.2':
     resolution: {integrity: sha512-hH5MLoJhF7KaIGd7q3xTXGXvslI+GYlM1Z/35aSHHWaCJWB7XvTSHYuV3eM7tw+aE0mT/xMro4M4Q9rCGHT0lw==}
@@ -4497,6 +4504,9 @@ packages:
   redux@5.0.1:
     resolution: {integrity: sha512-M9/ELqF6fy8FwmkpnF0S3YKOqMyoWJ4+CS5Efg2ct3oY9daQvd/Pc71FpGZsVsbl3Cpb+IIcjBDUnnyBdQbq4w==}
 
+  remove-accents@0.5.0:
+    resolution: {integrity: sha512-8g3/Otx1eJaVD12e31UbJj1YzdtVvzH85HV7t+9MJYk/u3XmkOUJ5Ys9wQrf9PCPK8+xn4ymzqYCiZl6QWKn+A==}
+
   repeat-string@1.6.1:
     resolution: {integrity: sha512-PV0dzCYDNfRi1jCDbJzpW7jNNDRuCOG/jI5ctQcGKt/clZD+YcPS3yIlWuTJMmESC8aevCFmWJy5wjAFgNqN6w==}
     engines: {node: '>=0.10'}
@@ -6799,6 +6809,10 @@ snapshots:
       - typescript
 
   '@tanstack/history@1.162.0': {}
+
+  '@tanstack/match-sorter-utils@9.0.0-beta.53':
+    dependencies:
+      remove-accents: 0.5.0
 
   '@tanstack/query-core@5.101.2': {}
 
@@ -10008,6 +10022,8 @@ snapshots:
       redux: 5.0.1
 
   redux@5.0.1: {}
+
+  remove-accents@0.5.0: {}
 
   repeat-string@1.6.1:
     optional: true

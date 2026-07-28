@@ -13,6 +13,7 @@ import {
   HardDrive,
   Import,
   LoaderCircle,
+  Menu,
   Plus,
   RotateCcw,
   Settings2,
@@ -24,6 +25,7 @@ import { HelpLabel } from "@/components/help-tooltip";
 import { DesktopUpdateButton } from "@/components/desktop-update-button";
 import { ModeToggle } from "@/components/mode-toggle";
 import { ProteinDashboard } from "@/components/protein-dashboard";
+import { TruncatedText } from "@/components/truncated-text";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +39,11 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { balancedSettings } from "@shared/domain";
 import type {
@@ -268,7 +275,7 @@ function NewComparisonWorkspace({
         />
       </div>
 
-      <Card className="mt-5 shadow-none">
+      <Card className="mt-5">
         <CardHeader className="flex-row items-center justify-between border-b">
           <div>
             <CardTitle className="flex items-center gap-2">
@@ -340,7 +347,7 @@ function NewComparisonWorkspace({
       </Card>
 
       {running && progress && (
-        <Card className="mt-5 border-primary/25 bg-primary/[0.025] shadow-none">
+        <Card className="mt-5 border-primary/25 bg-primary/[0.025]">
           <CardContent className="flex items-center gap-4">
             <LoaderCircle className="size-5 animate-spin text-primary" />
             <div className="min-w-0 flex-1">
@@ -399,6 +406,7 @@ export function DesktopApp() {
     "saved",
   );
   const [exporting, setExporting] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -493,94 +501,134 @@ export function DesktopApp() {
 
   return (
     <div className="flex h-full bg-background text-foreground">
-      <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
-        <div
-          className={cn(
-            "drag-region flex h-13 shrink-0 items-center border-b px-4",
-            diagnostics?.platform === "darwin" && "pl-20",
-          )}
+      {sidebarOpen && (
+        <aside
+          id="comparison-sidebar"
+          className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground"
         >
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">
-              <Database className="size-4" />
-            </span>
-            <span className="text-sm font-semibold tracking-tight">
-              HCP Crosswalk
-            </span>
+          <div
+            className={cn(
+              "drag-region flex h-13 shrink-0 items-center border-b px-4",
+              diagnostics?.platform === "darwin" && "pl-20",
+            )}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">
+                <Database className="size-4" />
+              </span>
+              <span className="text-sm font-semibold tracking-tight">
+                HCP Crosswalk
+              </span>
+            </div>
           </div>
-        </div>
-        <div className="p-3">
-          <Button className="w-full justify-start" onClick={newComparison}>
-            <Plus /> New comparison
-          </Button>
-        </div>
-        <div className="px-3 pb-2 text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
-          Recent comparisons
-        </div>
-        <nav className="min-h-0 flex-1 overflow-y-auto px-2">
-          {summaries.map((summary) => (
-            <button
-              type="button"
-              key={summary.id}
-              onClick={() => void openComparison(summary.id)}
-              className={cn(
-                "mb-1 w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-sidebar-accent",
-                activeId === summary.id &&
-                  "bg-sidebar-accent text-sidebar-accent-foreground",
-              )}
-            >
-              <span className="block truncate text-xs font-medium">
-                {summary.oldFileName}
-              </span>
-              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-                vs {summary.newFileName}
-              </span>
-              <span className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Clock3 className="size-3" /> {formatDate(summary.updatedAt)} ·{" "}
-                {summary.counts.both} exact
-              </span>
-            </button>
-          ))}
-          {!summaries.length && (
-            <p className="px-3 py-5 text-xs leading-5 text-muted-foreground">
-              Saved comparisons will appear here.
-            </p>
-          )}
-        </nav>
-        <div className="border-t p-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start"
-            onClick={() => void importProject()}
-          >
-            <Import /> Import project
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start"
-            onClick={() => void window.hcpCrosswalk.revealDataDirectory()}
-          >
-            <HardDrive /> Show local data
-          </Button>
-        </div>
-      </aside>
-
-      <section className="flex min-w-0 flex-1 flex-col">
-        <header className="drag-region flex h-13 shrink-0 items-center justify-between gap-4 border-b bg-background/95 px-4">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">
-              {project
-                ? `${project.oldDatabase.summary.fileName} ↔ ${project.newDatabase.summary.fileName}`
-                : "Comparison workspace"}
-            </p>
-            {project && (
-              <p className="text-[10px] text-muted-foreground">
-                {project.rows.length.toLocaleString()} sequence groups ·{" "}
-                {project.engine.name}
+          <div className="p-3">
+            <Button className="w-full justify-start" onClick={newComparison}>
+              <Plus /> New comparison
+            </Button>
+          </div>
+          <div className="px-3 pb-2 text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+            Recent comparisons
+          </div>
+          <nav className="min-h-0 flex-1 overflow-y-auto px-2">
+            {summaries.map((summary) => (
+              <button
+                type="button"
+                key={summary.id}
+                onClick={() => void openComparison(summary.id)}
+                className={cn(
+                  "mb-1 w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-sidebar-accent",
+                  activeId === summary.id &&
+                    "bg-sidebar-accent text-sidebar-accent-foreground",
+                )}
+              >
+                <span className="block truncate text-xs font-medium">
+                  {summary.oldFileName}
+                </span>
+                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                  vs {summary.newFileName}
+                </span>
+                <span className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                  <Clock3 className="size-3" /> {formatDate(summary.updatedAt)}{" "}
+                  · {summary.counts.both} exact
+                </span>
+              </button>
+            ))}
+            {!summaries.length && (
+              <p className="px-3 py-5 text-xs leading-5 text-muted-foreground">
+                Saved comparisons will appear here.
               </p>
             )}
+          </nav>
+          <div className="border-t p-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start"
+              onClick={() => void importProject()}
+            >
+              <Import /> Import project
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start"
+              onClick={() => void window.hcpCrosswalk.revealDataDirectory()}
+            >
+              <HardDrive /> Show local data
+            </Button>
+          </div>
+        </aside>
+      )}
+
+      <section className="flex min-w-0 flex-1 flex-col">
+        <header
+          className={cn(
+            "drag-region flex h-13 shrink-0 items-center justify-between gap-4 border-b bg-background/95 px-4",
+            diagnostics?.platform === "darwin" && !sidebarOpen && "pl-20",
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="no-drag"
+                    aria-label={
+                      sidebarOpen
+                        ? "Hide comparisons sidebar"
+                        : "Show comparisons sidebar"
+                    }
+                    aria-controls="comparison-sidebar"
+                    aria-expanded={sidebarOpen}
+                    onClick={() => setSidebarOpen((open) => !open)}
+                  />
+                }
+              >
+                <Menu />
+              </TooltipTrigger>
+              <TooltipContent>
+                {sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+              </TooltipContent>
+            </Tooltip>
+            <div className="min-w-0">
+              <TruncatedText
+                text={
+                  project
+                    ? `${project.oldDatabase.summary.fileName} ↔ ${project.newDatabase.summary.fileName}`
+                    : "Comparison workspace"
+                }
+                className="text-sm font-medium"
+              />
+              {project && (
+                <p className="text-[10px] text-muted-foreground">
+                  {project.rows.length.toLocaleString()} sequence groups ·{" "}
+                  {project.engine.name}
+                </p>
+              )}
+            </div>
           </div>
           <div className="no-drag flex items-center gap-2">
             <DesktopUpdateButton />
