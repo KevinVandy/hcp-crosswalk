@@ -24,6 +24,7 @@ import {
   rowAggregationFeature,
   rowExpandingFeature,
   rowPaginationFeature,
+  rowSelectionFeature,
   rowSortingFeature,
   sortFn_alphanumeric,
   sortFn_basic,
@@ -52,14 +53,17 @@ import {
   ChevronsUp,
   ChevronsUpDown,
   Columns3,
+  FileDown,
   Filter,
   Group,
   Maximize2,
+  LoaderCircle,
   PanelLeft,
   PanelRight,
   PinOff,
   Plus,
   Search,
+  StickyNote,
   X,
 } from "lucide-react";
 
@@ -99,11 +103,17 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   assessmentLabels,
   assessmentOrder,
   buildNormalizedAlignment,
   compareAssessmentRank,
   compareBestCandidate,
+  defaultSharedPeptideThreshold,
   getNewProteinGroupKey,
   getOldProteinGroupKey,
   normalizeComparisonSides,
@@ -114,7 +124,10 @@ import {
   similarityBucketOrder,
 } from "@/lib/similarity-buckets";
 import { cn } from "@/lib/utils";
+import { reviewStatusLabels } from "@/lib/domain";
 import type { ComparisonProject, ComparisonRow } from "@/lib/domain";
+import type { ReviewStatus } from "@/lib/domain";
+import type { TableExportFormat } from "@shared/ipc";
 import type { SimilarityBucket } from "@/lib/similarity-buckets";
 
 const similarityBucketFilter = constructFilterFn({
@@ -123,6 +136,14 @@ const similarityBucketFilter = constructFilterFn({
     selectedBuckets.includes(bucket),
   autoRemove: (selectedBuckets: ReadonlyArray<SimilarityBucket>) =>
     selectedBuckets.length === 0,
+});
+
+const minimumSharedPeptideFilter = constructFilterFn({
+  resolveFilterValue: (value) => Number(value),
+  filter: (_value, threshold: number, row) =>
+    (row.original as ComparisonRow).peptideMetrics.sharedDetectedCount >
+    threshold,
+  autoRemove: (value) => value == null || Number.isNaN(Number(value)),
 });
 
 interface ProteinSearchFilterMeta {
@@ -192,7 +213,7 @@ const bestCandidatePeptideAggregation = constructAggregationFn({
   aggregate: ({ rows }) =>
     rows
       .map((row) => row.original as ComparisonRow)
-      .sort(compareBestCandidate)[0]?.mappablePeptidePercent,
+      .sort(compareBestCandidate)[0]?.peptideMetrics.sharedContainmentPercent,
 });
 
 const comparisonFeatures = tableFeatures({
@@ -207,6 +228,7 @@ const comparisonFeatures = tableFeatures({
   rowSortingFeature,
   rowExpandingFeature,
   rowPaginationFeature,
+  rowSelectionFeature,
   filteredRowModel: createFilteredRowModel(),
   filterMeta: metaHelper<ProteinSearchFilterMeta>(),
   facetedRowModel: createFacetedRowModel(),
@@ -232,6 +254,16 @@ const columnHelper = createColumnHelper<
 >();
 
 const columns = columnHelper.columns([
+  columnHelper.display({
+    id: "reportSelection",
+    header: "",
+    size: 70,
+    minSize: 70,
+    enableSorting: false,
+    enableGrouping: false,
+    enableColumnFilter: false,
+    enableGlobalFilter: false,
+  }),
   columnHelper.accessor("classification", {
     header: "Assessment",
     filterFn: filterFn_arrHas,
@@ -242,6 +274,31 @@ const columns = columnHelper.columns([
     getGroupingValue: (row) => row.classification,
     enableGlobalFilter: true,
   }),
+  columnHelper.accessor("reviewStatus", {
+    id: "decision",
+    header: "Decision",
+    sortFn: "alphanumeric",
+    enableGrouping: false,
+    filterFn: filterFn_arrHas,
+    getUniqueValues: (row) => [row.reviewStatus],
+    enableGlobalFilter: false,
+  }),
+  columnHelper.accessor(
+    (row) => (row.reviewNote.trim() ? "has-notes" : "no-notes"),
+    {
+      id: "reviewNotes",
+      header: "Review notes",
+      filterFn: filterFn_arrHas,
+      getUniqueValues: (row) => [
+        row.reviewNote.trim() ? "has-notes" : "no-notes",
+      ],
+      enableSorting: false,
+      enableGrouping: false,
+      enableGlobalFilter: false,
+      enableHiding: false,
+      enablePinning: false,
+    },
+  ),
   columnHelper.accessor(
     (row) =>
       normalizeComparisonSides(row).oldProtein?.accessions[0] ??
@@ -268,14 +325,14 @@ const columns = columnHelper.columns([
       enableGlobalFilter: false,
     },
   ),
-  columnHelper.accessor("mappablePeptidePercent", {
+  columnHelper.accessor((row) => row.peptideMetrics.sharedContainmentPercent, {
     id: "peptideMatch",
-    header: "Peptide match",
+    header: "Shared detected",
     sortFn: "basic",
     aggregationFn: "bestCandidatePeptide",
     sortDescFirst: true,
     enableGrouping: false,
-    enableColumnFilter: false,
+    filterFn: minimumSharedPeptideFilter,
     enableGlobalFilter: false,
   }),
   columnHelper.accessor((row) => row.metrics?.identity, {
@@ -288,6 +345,15 @@ const columns = columnHelper.columns([
     sortDescFirst: true,
     sortUndefined: "last",
     enableGrouping: false,
+    enableGlobalFilter: false,
+  }),
+  columnHelper.accessor((row) => row.metrics?.hsps.length ?? 0, {
+    id: "candidateEvidence",
+    header: "Candidate evidence",
+    sortFn: "basic",
+    sortDescFirst: true,
+    enableGrouping: false,
+    enableColumnFilter: false,
     enableGlobalFilter: false,
   }),
   columnHelper.accessor(
@@ -331,7 +397,9 @@ const columns = columnHelper.columns([
 
 const headerTooltips: Record<string, string> = {
   classification:
-    "The app’s computed relationship call for this Old/New pair under the current evidence gates. The default biological order is Exact, Likely equivalent, Related, then Potentially unique; changing sensitivity can reclassify a row without changing its alignment.",
+    "The app’s computed relationship call for this Old/New pair under the current evidence gates. The biological order is Exact, Likely equivalent, Related, Sequence-related only, then Potentially unique; changing sensitivity never changes BLAST HSPs.",
+  decision:
+    "The saved analyst review decision for this specific Old/New candidate pair. Exact Match can be assigned automatically when the full sequences and detected peptide sets are identical; changing a decision does not alter computed evidence.",
   oldProtein:
     "The Old database protein used as the default reference and grouping anchor. A group can contain several New candidates that point back to the same Old protein.",
   newProtein:
@@ -339,11 +407,15 @@ const headerTooltips: Record<string, string> = {
   identity:
     "The percentage of aligned amino-acid positions containing the same residue in Old and New. It describes agreement inside the alignment and should be interpreted with both coverage values.",
   coverage:
-    "The cell shows Old and New coverage separately; the faceted bucket uses the lower of those two values so a short fragment does not look like a full-length match. Coverage is normalized for display and does not change the saved query/target metrics.",
+    "The cell shows the percentage of each complete protein covered by the selected non-overlapping HSP chain. The faceted bucket uses the lower value so a short fragment cannot look like a full-length crosswalk.",
   peptideMatch:
-    "The stored directional mapped-peptide count and percentage used by the existing comparison row. The small basis label identifies whether Old or New supplied the source peptide denominator; sorting uses this unchanged percentage.",
+    "The count is the intersection of unmodified peptide sequences actually detected in both searches. The percentage divides that intersection by the smaller detected-peptide set, so it measures how completely the smaller evidence set is shared.",
   actions:
     "Opens the complete comparison details or launches the full Old/New sequence explorer directly. Inspecting a row does not change its evidence or review state.",
+  reportSelection:
+    "Select up to 25 individual candidate rows to include as detailed sections in a PDF report. Selection does not alter comparison evidence or analyst review decisions.",
+  candidateEvidence:
+    "Shows why this canonical pair was retained and how many BLAST HSPs are auditable. A pair can originate from either BLAST direction, a peptide detected in both searches, or several of those sources at once.",
 };
 
 type ComparisonTableInstance = ReactTable<
@@ -351,14 +423,120 @@ type ComparisonTableInstance = ReactTable<
   ComparisonRow
 >;
 
+const reviewStatusOrder: ReviewStatus[] = [
+  "unreviewed",
+  "exact-match",
+  "equivalent",
+  "unique",
+  "needs-review",
+];
+
+const reviewNoteFacetOrder = ["has-notes", "no-notes"] as const;
+
+const reviewNoteFacetLabels: Record<
+  (typeof reviewNoteFacetOrder)[number],
+  string
+> = {
+  "has-notes": "Has notes",
+  "no-notes": "No notes",
+};
+
+function ReportSelectionHeader({ table }: { table: ComparisonTableInstance }) {
+  const rows = table
+    .getFilteredRowModel()
+    .flatRows.filter((row) => row.getCanSelect())
+    .slice(0, 25);
+  const selectedCount = rows.filter(
+    (row) => table.state.rowSelection[row.id],
+  ).length;
+  const allSelected = rows.length > 0 && selectedCount === rows.length;
+
+  return (
+    <Checkbox
+      aria-label="Select up to 25 filtered comparisons for detailed PDF report"
+      checked={allSelected}
+      indeterminate={selectedCount > 0 && !allSelected}
+      disabled={rows.length === 0}
+      onCheckedChange={(checked) =>
+        table.setRowSelection(
+          checked ? Object.fromEntries(rows.map((row) => [row.id, true])) : {},
+        )
+      }
+    />
+  );
+}
+
+function ReviewDecisionCell({
+  row,
+  disabled,
+  onReview,
+}: {
+  row: ComparisonRow;
+  disabled: boolean;
+  onReview?: (id: string, status: ReviewStatus, note: string) => void;
+}) {
+  return (
+    <div
+      className="flex items-center gap-1.5"
+      onClick={(event) => event.stopPropagation()}
+    >
+      <Select
+        value={row.reviewStatus}
+        disabled={disabled || !onReview}
+        onValueChange={(value) => {
+          if (value && value in reviewStatusLabels) {
+            onReview?.(row.id, value as ReviewStatus, row.reviewNote);
+          }
+        }}
+      >
+        <SelectTrigger
+          size="sm"
+          className="w-36 bg-background"
+          aria-label={`Review decision for ${row.oldProtein?.accessions[0] ?? "Old protein"} and ${row.newProtein?.accessions[0] ?? "New protein"}`}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {reviewStatusOrder.map((status) => (
+            <SelectItem key={status} value={status}>
+              {reviewStatusLabels[status]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {row.reviewNote.trim() && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                tabIndex={0}
+                aria-label="Show review note"
+                className="inline-flex size-7 shrink-0 cursor-help items-center justify-center rounded-md text-amber-700 outline-none hover:bg-amber-500/10 focus-visible:ring-2 focus-visible:ring-ring/50 dark:text-amber-300"
+              />
+            }
+          >
+            <StickyNote className="size-4" aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent className="max-w-80 whitespace-pre-wrap leading-5">
+            {row.reviewNote}
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
 const columnVisibilityLabels: Record<string, string> = {
   classification: "Assessment",
+  decision: "Decision",
   oldProtein: "Old protein",
   newProtein: "New protein",
-  peptideMatch: "Peptide match",
+  peptideMatch: "Shared detected",
   identity: "Identity",
   coverage: "Coverage",
   actions: "Actions",
+  reportSelection: "Report selection",
+  candidateEvidence: "Candidate evidence",
 };
 
 function ColumnVisibilityMenu({ table }: { table: ComparisonTableInstance }) {
@@ -635,7 +813,7 @@ function FacetedColumnFilter<TValue>({
                             "flex size-4 shrink-0 items-center justify-center rounded-sm border",
                             checked
                               ? "border-primary bg-primary text-primary-foreground"
-                              : "border-input",
+                              : "border-foreground/45 bg-background shadow-xs dark:border-input dark:bg-input/30 dark:shadow-none",
                           )}
                         >
                           {checked && <Check className="size-3" />}
@@ -675,6 +853,114 @@ function FacetedColumnFilter<TValue>({
                     clear();
                   }}
                 >
+                  Clear filter
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+        );
+      }}
+    </table.Subscribe>
+  );
+}
+
+function MinimumSharedPeptidesFilter({
+  table,
+  column,
+}: {
+  table: ComparisonTableInstance;
+  column: Column<typeof comparisonFeatures, ComparisonRow, unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <table.Subscribe selector={(state) => state.columnFilters}>
+      {() => {
+        const filterValue = column.getFilterValue();
+        const threshold =
+          typeof filterValue === "number" && Number.isFinite(filterValue)
+            ? filterValue
+            : undefined;
+        const clear = () => {
+          table.setColumnFilters((filters) =>
+            filters.filter((filter) => filter.id !== column.id),
+          );
+          setOpen(false);
+        };
+
+        return (
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-label="Filter by shared detected peptide count"
+                  className={cn(
+                    "max-w-56 justify-between border-foreground/15 bg-card shadow-sm hover:bg-card/80 aria-expanded:bg-card dark:bg-card dark:hover:bg-card/90 dark:aria-expanded:bg-card dark:shadow-none",
+                    threshold != null &&
+                      "border-primary/40 bg-primary/10 dark:bg-primary/15",
+                  )}
+                />
+              }
+            >
+              <span className="truncate">
+                {threshold == null
+                  ? "Shared peptides"
+                  : `Shared peptides > ${threshold}`}
+              </span>
+              <ChevronsUpDown className="ml-2 text-muted-foreground" />
+            </PopoverTrigger>
+            <PopoverContent className="w-80 p-0" align="start">
+              <div className="space-y-1 border-b p-3">
+                <p className="text-xs font-semibold">
+                  Shared detected peptide count
+                </p>
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  Keeps pairs with more than this many distinct unmodified
+                  peptide sequences detected in both database searches. The
+                  default threshold is 1, so pairs with 0 or 1 shared peptide
+                  are hidden.
+                </p>
+              </div>
+              <div className="space-y-2 p-3">
+                <label
+                  htmlFor="shared-peptide-threshold"
+                  className="text-xs font-medium"
+                >
+                  Show comparisons with more than
+                </label>
+                <Input
+                  id="shared-peptide-threshold"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={threshold ?? ""}
+                  placeholder="No minimum"
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    column.setFilterValue(
+                      value === ""
+                        ? undefined
+                        : Math.max(0, Math.trunc(Number(value))),
+                    );
+                  }}
+                />
+              </div>
+              <div className="flex items-center justify-between border-t px-2 py-1.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    column.setFilterValue(defaultSharedPeptideThreshold);
+                    setOpen(false);
+                  }}
+                >
+                  Reset to &gt; 1
+                </Button>
+                <Button type="button" variant="ghost" size="xs" onClick={clear}>
                   Clear filter
                 </Button>
               </div>
@@ -808,24 +1094,29 @@ function GroupingToolbar({ table }: { table: ComparisonTableInstance }) {
 
 const sortingLabels: Record<string, string> = {
   classification: "Assessment",
+  decision: "Decision",
   oldProtein: "Old protein",
   newProtein: "New protein",
-  peptideMatch: "Peptide match",
+  peptideMatch: "Shared detected",
+  candidateEvidence: "Candidate evidence",
   identity: "Identity",
   coverage: "Coverage",
 };
 
 const sortingOptions = [
   "classification",
+  "decision",
   "oldProtein",
   "newProtein",
   "peptideMatch",
+  "candidateEvidence",
   "identity",
   "coverage",
 ] as const;
 
 const descendingSortDefaults = new Set([
   "peptideMatch",
+  "candidateEvidence",
   "identity",
   "coverage",
 ]);
@@ -1028,11 +1319,12 @@ function PeptideMatchCell({ row }: { row: ComparisonRow }) {
   return (
     <div className="text-right">
       <p className="font-mono text-xs tabular-nums">
-        {row.mappablePeptideCount}/{row.source.peptideCount} ·{" "}
-        {formatNumber(row.mappablePeptidePercent, 1)}%
+        {row.peptideMetrics.sharedDetectedCount} shared ·{" "}
+        {formatNumber(row.peptideMetrics.sharedContainmentPercent, 1)}%
       </p>
       <p className="mt-0.5 text-[9px] text-muted-foreground">
-        {row.sourceSide === "old" ? "Old" : "New"}-source basis
+        {row.peptideMetrics.oldDetectedCount} Old ·{" "}
+        {row.peptideMetrics.newDetectedCount} New
       </p>
     </div>
   );
@@ -1041,11 +1333,24 @@ function PeptideMatchCell({ row }: { row: ComparisonRow }) {
 export function ComparisonTable({
   project,
   onSelect,
+  onReview,
+  onExport,
+  exporting = false,
 }: {
   project: ComparisonProject;
   onSelect: (row: ComparisonRow) => void;
+  onReview?: (id: string, status: ReviewStatus, note: string) => void;
+  onExport?: (
+    format: TableExportFormat,
+    scope: {
+      filteredIds: string[];
+      selectedIds: string[];
+    },
+  ) => void;
+  exporting?: boolean;
 }) {
   const [sequenceRow, setSequenceRow] = useState<ComparisonRow>();
+  const [exportFormat, setExportFormat] = useState<TableExportFormat>("xlsx");
   const table = useTable({
     features: comparisonFeatures,
     columns,
@@ -1053,10 +1358,18 @@ export function ComparisonTable({
     globalFilterFn: proteinSearchFilters.contains,
     groupedColumnMode: false,
     paginateExpandedRows: false,
+    autoResetExpanded: false,
     initialState: {
       grouping: ["oldProtein"],
-      columnVisibility: {},
-      columnPinning: { start: [], end: ["actions"] },
+      columnFilters: [
+        { id: "peptideMatch", value: defaultSharedPeptideThreshold },
+      ],
+      columnVisibility: {
+        candidateEvidence: false,
+        coverage: false,
+        reviewNotes: false,
+      },
+      columnPinning: { start: [], end: [] },
       expanded: {},
       sorting: [
         { id: "classification", desc: false },
@@ -1065,7 +1378,23 @@ export function ComparisonTable({
       pagination: { pageIndex: 0, pageSize: 25 },
     },
     getRowId: (row) => row.id,
+    enableRowSelection: (row) => !row.getIsGrouped(),
   });
+
+  const exportScope = () => {
+    const projectIds = new Set(project.rows.map((row) => row.id));
+    return {
+      filteredIds: table
+        .getFilteredRowModel()
+        .flatRows.map((row) => row.original.id)
+        .filter((id) => projectIds.has(id)),
+      selectedIds: Object.entries(table.state.rowSelection)
+        .filter(([, selected]) => selected)
+        .map(([id]) => id)
+        .filter((id) => projectIds.has(id))
+        .slice(0, 25),
+    };
+  };
 
   const filteredComparisonCount = table.getFilteredRowModel().rows.length;
   const groupedTopLevelCount = table.state.grouping.length
@@ -1082,7 +1411,7 @@ export function ComparisonTable({
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
           <div>
             <CardTitle>
-              <HelpLabel tooltip="Each collapsed folder uses an Old protein as its default reference and ranks every retained New candidate beneath it. The grouping is a presentation layer over the saved comparison rows; expanding a folder exposes the original directional evidence.">
+              <HelpLabel tooltip="Each collapsed folder uses an Old protein as its reference and ranks every retained New candidate beneath it. Each canonical pair appears once even when BLAST discovered it in both directions.">
                 Protein comparisons
               </HelpLabel>
             </CardTitle>
@@ -1093,6 +1422,42 @@ export function ComparisonTable({
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
+            {onExport && (
+              <div className="flex items-center gap-1.5">
+                <Select
+                  value={exportFormat}
+                  onValueChange={(value) =>
+                    value && setExportFormat(value as TableExportFormat)
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-24 bg-card"
+                    aria-label="Export format"
+                  >
+                    <span>{exportFormat.toUpperCase()}</span>
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="xlsx">XLSX</SelectItem>
+                    <SelectItem value="csv">CSV</SelectItem>
+                    <SelectItem value="pdf">PDF</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={exporting || filteredComparisonCount === 0}
+                  onClick={() => onExport(exportFormat, exportScope())}
+                >
+                  {exporting ? (
+                    <LoaderCircle className="animate-spin" />
+                  ) : (
+                    <FileDown />
+                  )}
+                  Export {exportFormat.toUpperCase()}
+                </Button>
+              </div>
+            )}
             <div className="relative">
               <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <span className="absolute top-1/2 right-2.5 z-10 -translate-y-1/2">
@@ -1129,6 +1494,26 @@ export function ComparisonTable({
             />
             <FacetedColumnFilter
               table={table}
+              column={table.getColumn("decision")!}
+              label="Review decision"
+              searchable={false}
+              optionOrder={reviewStatusOrder}
+              formatValue={(value) => reviewStatusLabels[value as ReviewStatus]}
+            />
+            <FacetedColumnFilter
+              table={table}
+              column={table.getColumn("reviewNotes")!}
+              label="Review notes"
+              searchable={false}
+              optionOrder={reviewNoteFacetOrder}
+              formatValue={(value) =>
+                reviewNoteFacetLabels[
+                  value as (typeof reviewNoteFacetOrder)[number]
+                ]
+              }
+            />
+            <FacetedColumnFilter
+              table={table}
               column={table.getColumn("oldProtein")!}
               label="Old protein"
             />
@@ -1136,6 +1521,10 @@ export function ComparisonTable({
               table={table}
               column={table.getColumn("newProtein")!}
               label="New protein"
+            />
+            <MinimumSharedPeptidesFilter
+              table={table}
+              column={table.getColumn("peptideMatch")!}
             />
             <FacetedColumnFilter
               table={table}
@@ -1179,7 +1568,7 @@ export function ComparisonTable({
       </CardHeader>
 
       <div className="overflow-x-auto">
-        <Table className="min-w-[1060px]">
+        <Table className="min-w-[1180px]">
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="bg-card">
@@ -1195,7 +1584,10 @@ export function ComparisonTable({
                       pinnedColumnClasses(header.column, "header"),
                     )}
                   >
-                    {header.isPlaceholder ? null : (
+                    {header.isPlaceholder ? null : header.id ===
+                      "reportSelection" ? (
+                      <ReportSelectionHeader table={table} />
+                    ) : (
                       <div
                         className={cn(
                           "flex items-center gap-1",
@@ -1301,6 +1693,33 @@ export function ComparisonTable({
                     onSelect(comparison);
                   }}
                 >
+                  {visibleCells.reportSelection && (
+                    <TableCell
+                      className={pinnedColumnClasses(
+                        visibleCells.reportSelection.column,
+                        pinnedSurface,
+                      )}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {!grouped && (
+                        <Checkbox
+                          aria-label={`Include ${sides.oldProtein?.accessions[0] ?? "Old protein"} and ${sides.newProtein?.accessions[0] ?? "New protein"} in detailed PDF report`}
+                          checked={tableRow.getIsSelected()}
+                          disabled={
+                            !tableRow.getIsSelected() &&
+                            Object.values(table.state.rowSelection).filter(
+                              Boolean,
+                            ).length >= 25
+                          }
+                          onCheckedChange={(checked) =>
+                            tableRow.toggleSelected(Boolean(checked), {
+                              selectChildren: false,
+                            })
+                          }
+                        />
+                      )}
+                    </TableCell>
+                  )}
                   {visibleCells.classification && (
                     <TableCell
                       data-pinned={
@@ -1350,6 +1769,27 @@ export function ComparisonTable({
                         )}
                         <ClassificationBadge row={comparison} />
                       </div>
+                    </TableCell>
+                  )}
+                  {visibleCells.decision && (
+                    <TableCell
+                      data-pinned={
+                        visibleCells.decision.column.getIsPinned() || undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.decision.column,
+                        10,
+                      )}
+                      className={pinnedColumnClasses(
+                        visibleCells.decision.column,
+                        pinnedSurface,
+                      )}
+                    >
+                      <ReviewDecisionCell
+                        row={comparison}
+                        disabled={grouped}
+                        onReview={onReview}
+                      />
                     </TableCell>
                   )}
                   {visibleCells.oldProtein && (
@@ -1485,6 +1925,34 @@ export function ComparisonTable({
                       {comparison.metrics
                         ? `${formatNumber(comparison.metrics.identity, 1)}%`
                         : "—"}
+                    </TableCell>
+                  )}
+                  {visibleCells.candidateEvidence && (
+                    <TableCell
+                      className={pinnedColumnClasses(
+                        visibleCells.candidateEvidence.column,
+                        pinnedSurface,
+                      )}
+                    >
+                      <p className="text-[10px]">
+                        {comparison.metrics?.hsps.length ?? 0} HSP
+                        {(comparison.metrics?.hsps.length ?? 0) === 1
+                          ? ""
+                          : "s"}
+                      </p>
+                      <p className="mt-0.5 max-w-36 text-[9px] text-muted-foreground">
+                        {comparison.exact
+                          ? "Exact full sequence"
+                          : comparison.candidateBasis
+                              .map((basis) =>
+                                basis === "shared-peptide"
+                                  ? "Shared peptide"
+                                  : basis === "blast-old-to-new"
+                                    ? "Old→New"
+                                    : "New→Old",
+                              )
+                              .join(" · ") || "Unmatched"}
+                      </p>
                     </TableCell>
                   )}
                   {visibleCells.coverage && (
@@ -1654,6 +2122,7 @@ export function ComparisonTable({
           alignment={buildNormalizedAlignment(sequenceRow)}
           oldProtein={sequenceSides.oldProtein}
           newProtein={sequenceSides.newProtein}
+          hsps={sequenceRow.metrics?.hsps}
         />
       )}
     </Card>

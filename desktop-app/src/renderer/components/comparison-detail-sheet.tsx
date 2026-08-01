@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import {
+  Clipboard,
+  Download,
+  ExternalLink,
+  LoaderCircle,
+  Terminal,
+} from "lucide-react";
+import { toast } from "sonner";
 
 import { ClassificationBadge } from "@/components/classification-badge";
 import { HelpLabel } from "@/components/help-tooltip";
@@ -22,6 +29,7 @@ import {
   countSharedDetectedPeptides,
   normalizeComparisonSides,
 } from "@/lib/comparison-view";
+import { reviewStatusLabels } from "@/lib/domain";
 import type { ComparisonRow, ProteinGroup, ReviewStatus } from "@/lib/domain";
 
 function formatNumber(value: number, digits = 0) {
@@ -141,10 +149,12 @@ export function ComparisonDetailSheet({
   row,
   onClose,
   onReview,
+  onExportPairFasta,
 }: {
   row?: ComparisonRow;
   onClose: () => void;
   onReview: (id: string, status: ReviewStatus, note: string) => void;
+  onExportPairFasta?: (id: string) => void;
 }) {
   const [draftNote, setDraftNote] = useState("");
   const [draftStatus, setDraftStatus] = useState<ReviewStatus>("unreviewed");
@@ -157,9 +167,13 @@ export function ComparisonDetailSheet({
   }, [row?.id, row?.reviewNote, row?.reviewStatus]);
 
   const sides = row ? normalizeComparisonSides(row) : undefined;
-  const sharedPeptides = row
-    ? countSharedDetectedPeptides(sides?.oldProtein, sides?.newProtein)
-    : 0;
+  const sharedPeptides = row?.peptideMetrics.sharedDetectedCount ?? 0;
+  const pairFasta =
+    row && sides?.oldProtein && sides.newProtein
+      ? `>old|${sides.oldProtein.accessions.join("|")}\n${sides.oldProtein.sequence}\n>new|${sides.newProtein.accessions.join("|")}\n${sides.newProtein.sequence}\n`
+      : "";
+  const blastCommand =
+    "blastp -query old.fa -subject new.fa -task blastp -matrix BLOSUM62 -word_size 3 -gapopen 11 -gapextend 1 -seg yes -comp_based_stats 2 -evalue 10 -outfmt '6 qseqid sseqid qlen slen pident ppos length nident positive mismatch gaps gapopen qstart qend sstart send evalue bitscore qseq sseq'";
 
   return (
     <Sheet open={Boolean(row)} onOpenChange={(open) => !open && onClose()}>
@@ -189,6 +203,65 @@ export function ComparisonDetailSheet({
                   tone="new"
                 />
               </div>
+              {sides.oldProtein && sides.newProtein && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(pairFasta);
+                      toast.success("Pair FASTA copied");
+                    }}
+                  >
+                    <Clipboard />
+                    Copy pair FASTA
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onExportPairFasta?.(row.id)}
+                    disabled={!onExportPairFasta}
+                  >
+                    <Download />
+                    Export FASTA
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(blastCommand);
+                      toast.success("Reproducible BLAST command copied");
+                    }}
+                  >
+                    <Terminal />
+                    Copy BLAST command
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "COBALT is an external NCBI website. HCP Crosswalk will open it but will not upload any sequence; you must decide what data to paste there. Continue?",
+                        )
+                      ) {
+                        window.open(
+                          "https://www.ncbi.nlm.nih.gov/tools/cobalt/",
+                          "_blank",
+                          "noopener,noreferrer",
+                        );
+                      }
+                    }}
+                  >
+                    <ExternalLink />
+                    Open NCBI COBALT
+                  </Button>
+                </div>
+              )}
             </SheetHeader>
 
             <ScrollArea className="min-h-0 flex-1 px-6">
@@ -212,7 +285,7 @@ export function ComparisonDetailSheet({
                           : `${formatNumber(sides.oldCoverage, 1)}%`,
                       detail: "Old sequence represented",
                       tooltip:
-                        "The percentage of the complete Old protein included in the stored pairwise alignment. This value is normalized from query or target coverage depending on which database originally supplied the comparison row.",
+                        "The percentage of the complete Old protein covered by the selected non-overlapping BLAST HSP chain. Alternate HSPs remain auditable but are not double-counted in this value.",
                     },
                     {
                       label: "New coverage",
@@ -229,7 +302,7 @@ export function ComparisonDetailSheet({
                       value: formatNumber(sharedPeptides),
                       detail: `${sides.oldProtein?.peptideCount ?? 0} Old · ${sides.newProtein?.peptideCount ?? 0} New`,
                       tooltip:
-                        "The number of unmodified peptide sequences with observed evidence in both the Old and New searches. This display-only intersection is distinct from the directional mapped-peptide score used by the existing assessment algorithm.",
+                        "The number of unmodified peptide sequences with observed evidence in both the Old and New searches. This experimental intersection is the primary peptide relationship signal in version 2 and is distinct from in-silico sequence mapping.",
                     },
                   ].map((metric) => (
                     <div
@@ -249,6 +322,48 @@ export function ComparisonDetailSheet({
                       </p>
                     </div>
                   ))}
+                </div>
+
+                <div className="rounded-xl border bg-muted/20 p-4">
+                  <p className="text-sm font-semibold">Evidence rationale</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    {row.exact
+                      ? "The complete Old and New amino-acid sequences are identical."
+                      : row.classification === "likely-equivalent"
+                        ? `Sequence gates pass and ${row.peptideMetrics.gateSharedCount} shared detected peptides meet the ${formatNumber(row.peptideMetrics.gateSharedPercent, 1)}% containment gate.`
+                        : row.classification === "related"
+                          ? `${row.peptideMetrics.gateSharedCount} peptide${row.peptideMetrics.gateSharedCount === 1 ? "" : "s"} were detected in both searches, but the full Likely equivalent gates do not all pass.`
+                          : row.classification === "sequence-related"
+                            ? "No peptide was detected in both searches, but the BLAST sequence gates or directional in-silico peptide mapping gates indicate a sequence relationship."
+                            : "No shared detected peptide or configured sequence support gate currently establishes a relationship."}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Badge variant={row.sequencePass ? "default" : "outline"}>
+                      Sequence {row.sequencePass ? "passes" : "does not pass"}
+                    </Badge>
+                    <Badge
+                      variant={row.sharedPeptidePass ? "default" : "outline"}
+                    >
+                      Shared-peptide gate{" "}
+                      {row.sharedPeptidePass ? "passes" : "does not pass"}
+                    </Badge>
+                    <Badge variant={row.mappablePass ? "default" : "outline"}>
+                      Mapping {row.mappablePass ? "passes" : "does not pass"}
+                    </Badge>
+                    <Badge variant="secondary">
+                      {row.metrics?.hsps.length ?? 0} retained HSP
+                      {(row.metrics?.hsps.length ?? 0) === 1 ? "" : "s"}
+                    </Badge>
+                    {row.candidateBasis.map((basis) => (
+                      <Badge key={basis} variant="outline">
+                        {basis === "shared-peptide"
+                          ? "Shared-peptide candidate"
+                          : basis === "blast-old-to-new"
+                            ? "Old → New BLAST candidate"
+                            : "New → Old BLAST candidate"}
+                      </Badge>
+                    ))}
+                  </div>
                 </div>
 
                 <Tabs defaultValue="alignment">
@@ -277,12 +392,23 @@ export function ComparisonDetailSheet({
                       />
                     </div>
                     <div className="rounded-xl border p-4 text-xs leading-5 text-muted-foreground">
-                      The saved comparison was calculated with the{" "}
+                      Candidate discovery retained this pair from{" "}
                       <span className="font-medium text-foreground">
-                        {row.sourceSide === "old" ? "Old" : "New"} protein
-                      </span>{" "}
-                      as its original query. The Old/New labels above normalize
-                      presentation only and do not alter the stored scores.
+                        {row.exact
+                          ? "an exact full-sequence match"
+                          : row.candidateBasis
+                              .map((basis) =>
+                                basis === "shared-peptide"
+                                  ? "shared detected peptides"
+                                  : basis === "blast-old-to-new"
+                                    ? "the Old-to-New BLAST search"
+                                    : "the New-to-Old BLAST search",
+                              )
+                              .join(", ") || "an unmatched database record"}
+                      </span>
+                      . Aggregate sequence metrics use the{" "}
+                      {row.metrics?.metricDirection ?? "unavailable"} HSP set
+                      and never use sensitivity gates to change BLAST itself.
                     </div>
                   </TabsContent>
                 </Tabs>
@@ -291,16 +417,18 @@ export function ComparisonDetailSheet({
                   <div>
                     <p className="text-sm font-semibold">Review decision</p>
                     <p className="text-xs text-muted-foreground">
-                      Analyst interpretation is stored separately from computed
-                      evidence.
+                      Exact Match is set automatically when the full sequences
+                      and detected peptide sets are identical. Analyst overrides
+                      remain stored separately from computed evidence.
                     </p>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {(
                       [
                         "unreviewed",
+                        "exact-match",
                         "equivalent",
-                        "different",
+                        "unique",
                         "needs-review",
                       ] as const
                     ).map((reviewStatus) => (
@@ -312,7 +440,7 @@ export function ComparisonDetailSheet({
                         }
                         onClick={() => setDraftStatus(reviewStatus)}
                       >
-                        {reviewStatus.replace("-", " ")}
+                        {reviewStatusLabels[reviewStatus]}
                       </Button>
                     ))}
                   </div>

@@ -1,9 +1,76 @@
 import type { ComparisonRow, PeptideEvidence, ProteinGroup } from "./domain";
+import { buildRefinedAlignment } from "@shared/refined-alignment";
+
+export const defaultSharedPeptideThreshold = 1;
+
+export type PeptideDatabaseSummary = {
+  oldTotal: number;
+  newTotal: number;
+  oldUnique: number;
+  newUnique: number;
+};
+
+export type ReviewDecisionSummary = {
+  exactMatch: number;
+  equivalent: number;
+  unique: number;
+  unreviewed: number;
+  needsReview: number;
+};
+
+export function summarizeReviewDecisions(
+  rows: ComparisonRow[],
+): ReviewDecisionSummary {
+  const summary: ReviewDecisionSummary = {
+    exactMatch: 0,
+    equivalent: 0,
+    unique: 0,
+    unreviewed: 0,
+    needsReview: 0,
+  };
+  for (const row of rows) {
+    if (row.reviewStatus === "exact-match") summary.exactMatch += 1;
+    else if (row.reviewStatus === "equivalent") summary.equivalent += 1;
+    else if (row.reviewStatus === "unique") summary.unique += 1;
+    else if (row.peptideMetrics.sharedDetectedCount > 0) {
+      if (row.reviewStatus === "needs-review") summary.needsReview += 1;
+      else summary.unreviewed += 1;
+    }
+  }
+  return summary;
+}
+
+function detectedPeptideSequences(proteins: ProteinGroup[]) {
+  return new Set(
+    proteins.flatMap((protein) =>
+      protein.peptides.map((peptide) => peptide.sequence),
+    ),
+  );
+}
+
+export function summarizeDetectedPeptides(
+  oldProteins: ProteinGroup[],
+  newProteins: ProteinGroup[],
+): PeptideDatabaseSummary {
+  const oldSequences = detectedPeptideSequences(oldProteins);
+  const newSequences = detectedPeptideSequences(newProteins);
+  return {
+    oldTotal: oldSequences.size,
+    newTotal: newSequences.size,
+    oldUnique: [...oldSequences].filter(
+      (sequence) => !newSequences.has(sequence),
+    ).length,
+    newUnique: [...newSequences].filter(
+      (sequence) => !oldSequences.has(sequence),
+    ).length,
+  };
+}
 
 export const assessmentOrder = [
   "exact",
   "likely-equivalent",
   "related",
+  "sequence-related",
   "unique",
 ] as const;
 
@@ -13,6 +80,7 @@ export const assessmentLabels: Record<Assessment, string> = {
   exact: "Exact",
   "likely-equivalent": "Likely equivalent",
   related: "Related",
+  "sequence-related": "Sequence-related only",
   unique: "Potentially unique",
 };
 
@@ -31,22 +99,13 @@ export type NormalizedComparisonSides = {
 export function normalizeComparisonSides(
   row: ComparisonRow,
 ): NormalizedComparisonSides {
-  if (row.sourceSide === "old") {
-    return {
-      oldProtein: row.source,
-      newProtein: row.target,
-      oldCoverage: row.metrics?.queryCoverage,
-      newCoverage: row.metrics?.targetCoverage,
-      evidenceBasis: "old",
-    };
-  }
-
   return {
-    oldProtein: row.target,
-    newProtein: row.source,
-    oldCoverage: row.metrics?.targetCoverage,
-    newCoverage: row.metrics?.queryCoverage,
-    evidenceBasis: "new",
+    oldProtein: row.oldProtein,
+    newProtein: row.newProtein,
+    oldCoverage: row.metrics?.oldCoverage,
+    newCoverage: row.metrics?.newCoverage,
+    evidenceBasis:
+      row.metrics?.metricDirection === "new-to-old" ? "new" : "old",
   };
 }
 
@@ -76,8 +135,14 @@ export function compareBestCandidate(
     right.classification,
   );
   if (assessment !== 0) return assessment;
-  if (left.mappablePeptidePercent !== right.mappablePeptidePercent) {
-    return right.mappablePeptidePercent - left.mappablePeptidePercent;
+  if (
+    left.peptideMetrics.sharedContainmentPercent !==
+    right.peptideMetrics.sharedContainmentPercent
+  ) {
+    return (
+      right.peptideMetrics.sharedContainmentPercent -
+      left.peptideMetrics.sharedContainmentPercent
+    );
   }
   return left.id.localeCompare(right.id, undefined, { numeric: true });
 }
@@ -166,59 +231,81 @@ function createPeptidePositionSet(protein?: ProteinGroup) {
   return positions;
 }
 
-function buildStoredAlignment(row: ComparisonRow) {
-  if (!row.target) {
-    return {
-      sourceAligned: row.source.sequence,
-      targetAligned: "",
-    };
-  }
-
-  const queryAligned = row.metrics?.queryAligned;
-  const targetAligned = row.metrics?.targetAligned;
-  if (!queryAligned || !targetAligned) {
-    return {
-      sourceAligned: row.source.sequence,
-      targetAligned: row.target.sequence,
-    };
-  }
-
-  const sourcePrefix = row.source.sequence.slice(
-    0,
-    Math.max(0, (row.metrics?.queryStart ?? 1) - 1),
-  );
-  const targetPrefix = row.target.sequence.slice(
-    0,
-    Math.max(0, (row.metrics?.targetStart ?? 1) - 1),
-  );
-  const prefixLength = Math.max(sourcePrefix.length, targetPrefix.length);
-  const sourceSuffix = row.source.sequence.slice(
-    row.metrics?.queryEnd ?? row.source.length,
-  );
-  const targetSuffix = row.target.sequence.slice(
-    row.metrics?.targetEnd ?? row.target.length,
-  );
-  const suffixLength = Math.max(sourceSuffix.length, targetSuffix.length);
-
-  return {
-    sourceAligned:
-      sourcePrefix.padStart(prefixLength, "-") +
-      queryAligned +
-      sourceSuffix.padEnd(suffixLength, "-"),
-    targetAligned:
-      targetPrefix.padStart(prefixLength, "-") +
-      targetAligned +
-      targetSuffix.padEnd(suffixLength, "-"),
-  };
-}
-
 export function buildNormalizedAlignment(
   row: ComparisonRow,
 ): NormalizedAlignment {
   const { oldProtein, newProtein } = normalizeComparisonSides(row);
-  const { sourceAligned, targetAligned } = buildStoredAlignment(row);
-  const oldAligned = row.sourceSide === "old" ? sourceAligned : targetAligned;
-  const newAligned = row.sourceSide === "new" ? sourceAligned : targetAligned;
+  const refined = buildRefinedAlignment(row);
+  return buildAlignmentFromStrings(
+    refined.oldAligned,
+    refined.newAligned,
+    oldProtein,
+    newProtein,
+  );
+}
+
+function explicitlyUnaligned(oldSequence: string, newSequence: string) {
+  return {
+    oldAligned: oldSequence + "-".repeat(newSequence.length),
+    newAligned: "-".repeat(oldSequence.length) + newSequence,
+  };
+}
+
+export function buildBlastHspAlignment(
+  row: ComparisonRow,
+): NormalizedAlignment {
+  const { oldProtein, newProtein } = normalizeComparisonSides(row);
+  const oldSequence = oldProtein?.sequence ?? "";
+  const newSequence = newProtein?.sequence ?? "";
+  const selected = (row.metrics?.hsps ?? [])
+    .filter((hsp) => hsp.selected)
+    .sort(
+      (left, right) =>
+        left.oldStart - right.oldStart || left.newStart - right.newStart,
+    );
+  if (!selected.length) {
+    const unaligned = explicitlyUnaligned(oldSequence, newSequence);
+    return buildAlignmentFromStrings(
+      unaligned.oldAligned,
+      unaligned.newAligned,
+      oldProtein,
+      newProtein,
+    );
+  }
+  const oldParts: string[] = [];
+  const newParts: string[] = [];
+  let oldCursor = 0;
+  let newCursor = 0;
+  for (const hsp of selected) {
+    const unaligned = explicitlyUnaligned(
+      oldSequence.slice(oldCursor, hsp.oldStart - 1),
+      newSequence.slice(newCursor, hsp.newStart - 1),
+    );
+    oldParts.push(unaligned.oldAligned, hsp.oldAligned);
+    newParts.push(unaligned.newAligned, hsp.newAligned);
+    oldCursor = hsp.oldEnd;
+    newCursor = hsp.newEnd;
+  }
+  const suffix = explicitlyUnaligned(
+    oldSequence.slice(oldCursor),
+    newSequence.slice(newCursor),
+  );
+  oldParts.push(suffix.oldAligned);
+  newParts.push(suffix.newAligned);
+  return buildAlignmentFromStrings(
+    oldParts.join(""),
+    newParts.join(""),
+    oldProtein,
+    newProtein,
+  );
+}
+
+function buildAlignmentFromStrings(
+  oldAligned: string,
+  newAligned: string,
+  oldProtein?: ProteinGroup,
+  newProtein?: ProteinGroup,
+): NormalizedAlignment {
   const length = Math.max(oldAligned.length, newAligned.length);
   const oldPeptidePositions = createPeptidePositionSet(oldProtein);
   const newPeptidePositions = createPeptidePositionSet(newProtein);

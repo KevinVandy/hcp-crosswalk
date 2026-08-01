@@ -10,11 +10,18 @@ import {
   loadStoredComparison,
   saveStoredComparison,
 } from "./comparison-store";
-import { balancedSettings } from "../shared/domain";
+import {
+  balancedSettings,
+  blastParameters,
+  buildPeptidePairMetrics,
+  deriveCounts,
+} from "../shared/domain";
 import type {
+  ComparisonRow,
   ComparisonProject,
   DatabaseSide,
   ParsedDatabase,
+  ProteinGroup,
 } from "../shared/domain";
 
 const temporaryDirectories: string[] = [];
@@ -39,20 +46,18 @@ function emptyDatabase(side: DatabaseSide, fileName: string): ParsedDatabase {
 
 function project(): ComparisonProject {
   return {
-    version: 1,
+    version: 2,
     createdAt: "2026-07-20T12:00:00.000Z",
-    engine: { name: "Local heuristic", message: "Test" },
+    engine: {
+      name: "NCBI BLAST+",
+      message: "Test",
+      parameters: blastParameters,
+    },
+    provenance: { algorithmVersion: "2.0" },
     settings: balancedSettings,
     oldDatabase: emptyDatabase("old", "old.xlsx"),
     newDatabase: emptyDatabase("new", "new.xlsx"),
-    counts: {
-      both: 0,
-      oldOnly: 0,
-      newOnly: 0,
-      likelyEquivalent: 0,
-      related: 0,
-      unique: 0,
-    },
+    counts: deriveCounts([]),
     rows: [],
   };
 }
@@ -69,6 +74,70 @@ afterEach(async () => {
 });
 
 describe("local comparison storage", () => {
+  it("applies automatic exact-match review when an existing project loads", async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), "hcp-crosswalk-store-test-"),
+    );
+    temporaryDirectories.push(directory);
+    process.env.HCP_CROSSWALK_DATA_DIR = directory;
+
+    const peptide = {
+      key: "ABC:1",
+      sequence: "ABC",
+      modifiedSequence: "ABC",
+      start: 1,
+      end: 3,
+      totalArea: 100,
+      proteotypic: true,
+    };
+    const oldProtein: ProteinGroup = {
+      id: "old",
+      side: "old",
+      sequence: "ABCDE",
+      length: 5,
+      accessions: ["OLD"],
+      names: [],
+      descriptions: [],
+      preferredNames: [],
+      peptides: [peptide],
+      peptideCount: 1,
+      totalArea: 100,
+    };
+    const newProtein: ProteinGroup = {
+      ...oldProtein,
+      id: "new",
+      side: "new",
+      accessions: ["NEW"],
+    };
+    const exactRow: ComparisonRow = {
+      id: "exact",
+      oldProtein,
+      newProtein,
+      candidateBasis: [],
+      peptideMetrics: buildPeptidePairMetrics(oldProtein, newProtein),
+      exact: true,
+      sequencePass: true,
+      sharedPeptidePass: true,
+      mappablePass: true,
+      classification: "exact",
+      reviewStatus: "unreviewed",
+      reviewNote: "",
+    };
+    const base = project();
+    const stored: ComparisonProject = {
+      ...base,
+      oldDatabase: { ...base.oldDatabase, proteins: [oldProtein] },
+      newDatabase: { ...base.newDatabase, proteins: [newProtein] },
+      rows: [exactRow],
+      counts: deriveCounts([exactRow], base.oldDatabase, base.newDatabase),
+    };
+
+    const id = await createStoredComparison(stored);
+    const loaded = await loadStoredComparison(id);
+    expect(loaded.version).toBe(2);
+    expect(loaded.rows[0]?.reviewStatus).toBe("exact-match");
+  });
+
   it("creates, lists, reloads, and updates an atomic JSON project", async () => {
     const directory = await mkdtemp(
       join(tmpdir(), "hcp-crosswalk-store-test-"),

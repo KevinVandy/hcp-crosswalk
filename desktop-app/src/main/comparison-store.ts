@@ -3,9 +3,10 @@ import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type {
-  ComparisonProject,
+  AnyComparisonProject,
   StoredComparisonSummary,
 } from "../shared/domain";
+import { applyAutomaticReviewStatus } from "../shared/domain";
 
 const comparisonIdPattern = /^[0-9a-f-]{36}$/i;
 
@@ -39,7 +40,7 @@ function metadataPath(id: string) {
 
 function projectSummary(
   id: string,
-  project: ComparisonProject,
+  project: AnyComparisonProject,
   updatedAt: string,
 ): StoredComparisonSummary {
   return {
@@ -49,6 +50,8 @@ function projectSummary(
     oldFileName: project.oldDatabase.summary.fileName,
     newFileName: project.newDatabase.summary.fileName,
     engineName: project.engine.name,
+    projectVersion: project.version,
+    legacy: project.version === 1,
     counts: project.counts,
   };
 }
@@ -60,7 +63,7 @@ async function atomicJsonWrite(path: string, value: unknown) {
 }
 
 export async function createStoredComparison(
-  project: ComparisonProject,
+  project: AnyComparisonProject,
 ): Promise<string> {
   const id = randomUUID();
   await saveStoredComparison(id, project);
@@ -69,7 +72,7 @@ export async function createStoredComparison(
 
 export async function saveStoredComparison(
   id: string,
-  project: ComparisonProject,
+  project: AnyComparisonProject,
 ): Promise<void> {
   validateComparisonId(id);
   const directory = storageDirectory();
@@ -84,11 +87,17 @@ export async function saveStoredComparison(
 
 export async function loadStoredComparison(
   id: string,
-): Promise<ComparisonProject> {
+): Promise<AnyComparisonProject> {
   try {
-    return JSON.parse(
+    const project = JSON.parse(
       await readFile(projectPath(id), "utf8"),
-    ) as ComparisonProject;
+    ) as AnyComparisonProject;
+    return project.version === 2
+      ? {
+          ...project,
+          rows: project.rows.map(applyAutomaticReviewStatus),
+        }
+      : project;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new Error("This saved comparison could not be found.");
@@ -108,9 +117,14 @@ export async function listStoredComparisons(): Promise<
       .filter((file) => file.endsWith(".meta.json"))
       .map(async (file) => {
         try {
-          return JSON.parse(
+          const summary = JSON.parse(
             await readFile(join(directory, file), "utf8"),
           ) as StoredComparisonSummary;
+          return {
+            ...summary,
+            projectVersion: summary.projectVersion ?? 1,
+            legacy: summary.legacy ?? summary.projectVersion !== 2,
+          };
         } catch {
           return undefined;
         }

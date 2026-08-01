@@ -16,11 +16,18 @@ import {
 } from "electron";
 import squirrelStartup from "electron-squirrel-startup";
 
-import type { ComparisonProject } from "../shared/domain";
+import type {
+  AnalysisSettings,
+  AnyComparisonProject,
+  ComparisonProject,
+} from "../shared/domain";
+import { deriveCounts, normalizeReviewStatus } from "../shared/domain";
+import type { LegacyComparisonProject } from "../shared/domain-v1";
 import type {
   AnalysisProgress,
   AnalysisRequest,
   DesktopDiagnostics,
+  PdfReportRequest,
   WorkerMessage,
 } from "../shared/ipc";
 import { ipcChannels } from "../shared/ipc";
@@ -39,7 +46,9 @@ import {
   type DesktopUpdaterRuntime,
 } from "./desktop-updater";
 import { isTrustedRendererNavigation } from "./renderer-navigation";
-import { writeComparisonWorkbook } from "./reports";
+import { writeComparisonCsv, writeComparisonTableWorkbook } from "./reports";
+import { compareDatabases } from "../worker/analysis";
+import { writePdfReport } from "./pdf-report";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
@@ -54,18 +63,50 @@ let desktopUpdater: DesktopUpdater | undefined;
 if (squirrelStartup) app.quit();
 app.setAppUserModelId("com.squirrel.HCPCrosswalk.HCPCrosswalk");
 
-function validateProject(value: unknown): ComparisonProject {
+function validateProject(value: unknown): AnyComparisonProject {
   if (
     !value ||
     typeof value !== "object" ||
-    (value as ComparisonProject).version !== 1 ||
-    !Array.isArray((value as ComparisonProject).rows) ||
-    !(value as ComparisonProject).oldDatabase ||
-    !(value as ComparisonProject).newDatabase
+    ![1, 2].includes((value as AnyComparisonProject).version) ||
+    !Array.isArray((value as AnyComparisonProject).rows) ||
+    !(value as AnyComparisonProject).oldDatabase ||
+    !(value as AnyComparisonProject).newDatabase
   ) {
     throw new Error("This file is not a valid HCP Crosswalk project.");
   }
-  return value as ComparisonProject;
+  return value as AnyComparisonProject;
+}
+
+function filteredExportProject(
+  project: AnyComparisonProject,
+  comparisonIds: string[],
+): ComparisonProject {
+  if (project.version !== 2)
+    throw new Error(
+      "Table exports are available after reanalyzing this version-1 project.",
+    );
+  const allowed = new Set(comparisonIds);
+  const rows = project.rows.filter((row) => allowed.has(row.id));
+  return {
+    ...project,
+    rows,
+    counts: deriveCounts(rows),
+  };
+}
+
+function tableExportInput(value: unknown) {
+  const envelope =
+    value && typeof value === "object" && "project" in value
+      ? (value as { project: unknown; comparisonIds?: unknown })
+      : undefined;
+  const project = validateProject(envelope?.project ?? value);
+  const requestedIds = Array.isArray(envelope?.comparisonIds)
+    ? envelope.comparisonIds.filter(
+        (comparisonId): comparisonId is string =>
+          typeof comparisonId === "string",
+      )
+    : project.rows.map((row) => row.id);
+  return { project, comparisonIds: requestedIds };
 }
 
 function platformResourceKey() {
@@ -89,8 +130,10 @@ function resolveBlastBinDirectory(): string | undefined {
       "bin",
     ),
   ].filter((candidate): candidate is string => Boolean(candidate));
-  return candidates.find((candidate) =>
-    existsSync(path.join(candidate, blastExecutableName("blastp"))),
+  return candidates.find(
+    (candidate) =>
+      existsSync(path.join(candidate, blastExecutableName("blastp"))) &&
+      existsSync(path.join(candidate, blastExecutableName("makeblastdb"))),
   );
 }
 
@@ -100,7 +143,11 @@ async function blastDiagnostics(): Promise<DesktopDiagnostics["blast"]> {
     const command = binaryDirectory
       ? path.join(binaryDirectory, blastExecutableName("blastp"))
       : blastExecutableName("blastp");
+    const databaseCommand = binaryDirectory
+      ? path.join(binaryDirectory, blastExecutableName("makeblastdb"))
+      : blastExecutableName("makeblastdb");
     const { stdout } = await executeFile(command, ["-version"]);
+    await executeFile(databaseCommand, ["-version"]);
     return {
       available: true,
       binaryDirectory,
@@ -117,7 +164,7 @@ async function blastDiagnostics(): Promise<DesktopDiagnostics["blast"]> {
       available: false,
       binaryDirectory,
       message:
-        "NCBI BLAST+ is not installed for this build. Comparisons will use the exploratory local heuristic.",
+        "NCBI BLAST+ is not installed for this build. Install a complete desktop release or configure HCP_CROSSWALK_BLAST_BIN_DIR before running an analysis.",
     };
   }
 }
@@ -272,6 +319,7 @@ function registerIpc() {
           ...request,
           jobId,
           blastBinDirectory: resolveBlastBinDirectory(),
+          appVersion: app.getVersion(),
         });
       });
     },
@@ -291,12 +339,14 @@ function registerIpc() {
     ipcChannels.saveComparison,
     async (
       _event,
-      input: { comparisonId: string; project: ComparisonProject },
+      input: { comparisonId: string; project: AnyComparisonProject },
     ) => {
-      await saveStoredComparison(
-        input.comparisonId,
-        validateProject(input.project),
-      );
+      const project = validateProject(input.project);
+      if (project.version !== 2)
+        throw new Error(
+          "Version-1 projects are read-only. Reanalyze to create a version-2 comparison.",
+        );
+      await saveStoredComparison(input.comparisonId, project);
       return { savedAt: new Date().toISOString() };
     },
   );
@@ -314,8 +364,60 @@ function registerIpc() {
     return { comparisonId: await createStoredComparison(project) };
   });
   ipcMain.handle(
+    ipcChannels.reanalyzeLegacyProject,
+    async (
+      _event,
+      input: {
+        project: AnyComparisonProject;
+        settings: AnalysisSettings;
+      },
+    ) => {
+      const validated = validateProject(input.project);
+      if (validated.version !== 1)
+        throw new Error("Only a version-1 project needs legacy reanalysis.");
+      const legacy = validated as LegacyComparisonProject;
+      const next = await compareDatabases(
+        legacy.oldDatabase,
+        legacy.newDatabase,
+        input.settings,
+        app.getVersion(),
+      );
+      const reviews = new Map<string, LegacyComparisonProject["rows"]>();
+      for (const row of legacy.rows) {
+        if (!row.target || row.reviewStatus === "unreviewed") continue;
+        const old = row.sourceSide === "old" ? row.source : row.target;
+        const newest = row.sourceSide === "new" ? row.source : row.target;
+        const key = `${old.sequence}\u0000${newest.sequence}`;
+        const entries = reviews.get(key);
+        if (entries) entries.push(row);
+        else reviews.set(key, [row]);
+      }
+      next.rows = next.rows.map((row) => {
+        if (!row.oldProtein || !row.newProtein) return row;
+        const entries = reviews.get(
+          `${row.oldProtein.sequence}\u0000${row.newProtein.sequence}`,
+        );
+        if (!entries?.length) return row;
+        if (entries.length === 1) {
+          return {
+            ...row,
+            reviewStatus: normalizeReviewStatus(entries[0].reviewStatus),
+            reviewNote: entries[0].reviewNote,
+          };
+        }
+        return {
+          ...row,
+          reviewStatus: "needs-review",
+          reviewNote:
+            "Multiple directional version-1 reviews mapped to this canonical pair. Confirm the decision before relying on it.",
+        };
+      });
+      return { comparisonId: await createStoredComparison(next) };
+    },
+  );
+  ipcMain.handle(
     ipcChannels.exportProjectJson,
-    async (_event, unvalidatedProject: ComparisonProject) => {
+    async (_event, unvalidatedProject: AnyComparisonProject) => {
       const project = validateProject(unvalidatedProject);
       const result = await dialog.showSaveDialog(mainWindow!, {
         title: "Export HCP Crosswalk project",
@@ -329,15 +431,106 @@ function registerIpc() {
   );
   ipcMain.handle(
     ipcChannels.exportProjectWorkbook,
-    async (_event, unvalidatedProject: ComparisonProject) => {
-      const project = validateProject(unvalidatedProject);
+    async (
+      _event,
+      input: {
+        project: AnyComparisonProject;
+        comparisonIds: string[];
+      },
+    ) => {
+      const exportInput = tableExportInput(input);
+      const project = filteredExportProject(
+        exportInput.project,
+        exportInput.comparisonIds,
+      );
       const result = await dialog.showSaveDialog(mainWindow!, {
-        title: "Export comparison workbook",
+        title: "Export filtered comparison table",
         defaultPath: `hcp-crosswalk-${project.createdAt.slice(0, 10)}.xlsx`,
         filters: [{ name: "Excel workbook", extensions: ["xlsx"] }],
       });
       if (result.canceled || !result.filePath) return { canceled: true };
-      await writeComparisonWorkbook(project, result.filePath);
+      await writeComparisonTableWorkbook(project, result.filePath);
+      return { canceled: false, path: result.filePath };
+    },
+  );
+  ipcMain.handle(
+    ipcChannels.exportProjectCsv,
+    async (
+      _event,
+      input: {
+        project: AnyComparisonProject;
+        comparisonIds: string[];
+      },
+    ) => {
+      const exportInput = tableExportInput(input);
+      const project = filteredExportProject(
+        exportInput.project,
+        exportInput.comparisonIds,
+      );
+      const result = await dialog.showSaveDialog(mainWindow!, {
+        title: "Export filtered comparison table",
+        defaultPath: `hcp-crosswalk-${project.createdAt.slice(0, 10)}.csv`,
+        filters: [{ name: "CSV table", extensions: ["csv"] }],
+      });
+      if (result.canceled || !result.filePath) return { canceled: true };
+      await writeComparisonCsv(project, result.filePath);
+      return { canceled: false, path: result.filePath };
+    },
+  );
+  ipcMain.handle(
+    ipcChannels.exportProjectPdf,
+    async (
+      _event,
+      input: {
+        project: AnyComparisonProject;
+        request: PdfReportRequest;
+      },
+    ) => {
+      const project = validateProject(input.project);
+      if (project.version !== 2)
+        throw new Error(
+          "PDF reporting is available after reanalyzing this version-1 project.",
+        );
+      const result = await dialog.showSaveDialog(mainWindow!, {
+        title: "Export comparison PDF",
+        defaultPath: `hcp-crosswalk-${input.request.mode}-${project.createdAt.slice(0, 10)}.pdf`,
+        filters: [{ name: "PDF report", extensions: ["pdf"] }],
+      });
+      if (result.canceled || !result.filePath) return { canceled: true };
+      await writePdfReport(project, input.request, result.filePath);
+      return { canceled: false, path: result.filePath };
+    },
+  );
+  ipcMain.handle(
+    ipcChannels.exportPairFasta,
+    async (
+      _event,
+      input: {
+        project: AnyComparisonProject;
+        comparisonId: string;
+      },
+    ) => {
+      const project = validateProject(input.project);
+      if (project.version !== 2)
+        throw new Error("Pair FASTA export requires a version-2 project.");
+      const row = project.rows.find(
+        (candidate) => candidate.id === input.comparisonId,
+      );
+      if (!row?.oldProtein || !row.newProtein)
+        throw new Error("This comparison does not contain a complete pair.");
+      const result = await dialog.showSaveDialog(mainWindow!, {
+        title: "Export Old/New pair FASTA",
+        defaultPath: `hcp-crosswalk-${row.oldProtein.accessions[0] ?? "old"}-${row.newProtein.accessions[0] ?? "new"}.fasta`,
+        filters: [{ name: "FASTA sequence", extensions: ["fasta", "fa"] }],
+      });
+      if (result.canceled || !result.filePath) return { canceled: true };
+      const safe = (value: string) => value.replace(/[\\r\\n>]/g, " ").trim();
+      const contents = `>old|${safe(row.oldProtein.accessions.join("|"))} ${safe(row.oldProtein.descriptions[0] ?? "")}
+${row.oldProtein.sequence}
+>new|${safe(row.newProtein.accessions.join("|"))} ${safe(row.newProtein.descriptions[0] ?? "")}
+${row.newProtein.sequence}
+`;
+      await writeFile(result.filePath, contents, "utf8");
       return { canceled: false, path: result.filePath };
     },
   );

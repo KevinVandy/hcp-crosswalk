@@ -9,19 +9,26 @@ import {
 
 import { FullSequenceDialog } from "@/components/full-sequence-dialog";
 import { HelpLabel } from "@/components/help-tooltip";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import {
   buildNormalizedAlignment,
+  buildBlastHspAlignment,
   normalizeComparisonSides,
 } from "@/lib/comparison-view";
+import { buildRefinedAlignment } from "@shared/refined-alignment";
 import { cn } from "@/lib/utils";
 import type {
   AlignmentChangeType,
   NormalizedAlignmentColumn,
 } from "@/lib/comparison-view";
 import type { ComparisonRow } from "@/lib/domain";
+
+function formatNumber(value: number, digits = 0) {
+  return value.toLocaleString(undefined, { maximumFractionDigits: digits });
+}
 
 function changeStyle(type: AlignmentChangeType) {
   return cn(
@@ -51,11 +58,18 @@ function residueClass(
 }
 
 export function SequenceAlignment({ row }: { row: ComparisonRow }) {
-  const [view, setView] = useState<"alignment" | "diff">("alignment");
+  const [view, setView] = useState<"refined" | "blast" | "diff">("refined");
   const [zoom, setZoom] = useState(100);
   const [explorerOpen, setExplorerOpen] = useState(false);
   const sides = normalizeComparisonSides(row);
-  const alignment = useMemo(() => buildNormalizedAlignment(row), [row]);
+  const alignment = useMemo(
+    () =>
+      view === "blast"
+        ? buildBlastHspAlignment(row)
+        : buildNormalizedAlignment(row),
+    [row, view],
+  );
+  const refined = useMemo(() => buildRefinedAlignment(row), [row]);
 
   if (!sides.oldProtein || !sides.newProtein) {
     return (
@@ -114,10 +128,17 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
             <div className="flex rounded-lg border bg-background p-1">
               <Button
                 size="sm"
-                variant={view === "alignment" ? "secondary" : "ghost"}
-                onClick={() => setView("alignment")}
+                variant={view === "refined" ? "secondary" : "ghost"}
+                onClick={() => setView("refined")}
               >
-                <AlignLeft /> Alignment
+                <AlignLeft /> Refined
+              </Button>
+              <Button
+                size="sm"
+                variant={view === "blast" ? "secondary" : "ghost"}
+                onClick={() => setView("blast")}
+              >
+                <AlignLeft /> BLAST HSPs
               </Button>
               <Button
                 size="sm"
@@ -169,196 +190,260 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
             {alignment.counts["only-new"]} only in New
           </Badge>
         </div>
-      </div>
-
-      {view === "alignment" ? (
-        <div className="overflow-x-auto rounded-xl border bg-card p-4 text-card-foreground">
-          <div className="mb-4 flex min-w-[680px] flex-wrap items-center gap-x-5 gap-y-2 border-b pb-3 text-[10px] text-muted-foreground">
-            <span>
-              <i className="mr-1.5 inline-block size-2 rounded-sm bg-rose-500/60" />
-              Substitution
-            </span>
-            <span>
-              <i className="mr-1.5 inline-block size-2 rounded-sm bg-violet-500/60" />
-              Only in Old
-            </span>
-            <span>
-              <i className="mr-1.5 inline-block size-2 rounded-sm bg-sky-500/60" />
-              Only in New
-            </span>
-            <span className="text-emerald-700 dark:text-emerald-300">
-              ━ Old detected peptide
-            </span>
-            <span className="text-sky-700 dark:text-sky-300">
-              ━ New detected peptide
-            </span>
-            <div className="ml-auto flex items-center gap-2">
-              <HelpLabel tooltip="Inline zoom changes residue size and the number of amino acids wrapped onto each line. It affects only legibility; use the full sequence explorer for continuous horizontal navigation.">
-                <span className="font-medium text-foreground">Zoom</span>
+        {(row.metrics?.hsps.length ?? 0) > 0 && (
+          <div className="mt-4 space-y-2 rounded-lg border bg-background/70 p-3">
+            <div className="flex items-center justify-between gap-3 text-[10px] text-muted-foreground">
+              <HelpLabel tooltip="Each bar is one BLAST high-scoring segment pair positioned on the complete Old or New protein. Solid bars belong to the non-overlapping chain used for aggregate identity and coverage; outlined bars remain available for audit but are not double-counted.">
+                <span className="font-medium text-foreground">
+                  BLAST HSP overview
+                </span>
               </HelpLabel>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Zoom sequence out"
-                onClick={() => setZoom((current) => Math.max(70, current - 10))}
-              >
-                <Minus />
-              </Button>
-              <Slider
-                aria-label="Inline sequence zoom"
-                className="w-24"
-                min={70}
-                max={180}
-                step={5}
-                value={[zoom]}
-                onValueChange={(value) =>
-                  setZoom(Array.isArray(value) ? (value[0] ?? zoom) : value)
-                }
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Zoom sequence in"
-                onClick={() =>
-                  setZoom((current) => Math.min(180, current + 10))
-                }
-              >
-                <Plus />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => setZoom(100)}
-              >
-                Reset
-              </Button>
+              <span>
+                {row.metrics?.selectedHspIds.length ?? 0} selected ·{" "}
+                {(row.metrics?.hsps.length ?? 0) -
+                  (row.metrics?.selectedHspIds.length ?? 0)}{" "}
+                alternate
+              </span>
             </div>
-          </div>
-
-          <div className="space-y-5">
-            {visibleLines.map((line, lineIndex) => {
-              const oldStart = line.find(
-                (column) => column.oldPosition != null,
-              )?.oldPosition;
-              const newStart = line.find(
-                (column) => column.newPosition != null,
-              )?.newPosition;
+            {(["old", "new"] as const).map((side) => {
+              const protein =
+                side === "old" ? sides.oldProtein : sides.newProtein;
               return (
-                <div
-                  key={lineIndex}
-                  className="min-w-[680px] font-mono"
-                  style={{ fontSize: inlineFontSize, lineHeight: 1.15 }}
-                >
-                  <div className="flex gap-3">
-                    <span className="w-24 shrink-0 text-right text-muted-foreground">
-                      Old {oldStart ?? "—"}
-                    </span>
-                    <span>
-                      {line.map((column, index) => (
+                <div key={side} className="flex items-center gap-2">
+                  <span className="w-8 text-[9px] text-muted-foreground capitalize">
+                    {side}
+                  </span>
+                  <div className="relative h-3 flex-1 rounded bg-muted">
+                    {row.metrics?.hsps.map((hsp) => {
+                      const start =
+                        side === "old" ? hsp.oldStart : hsp.newStart;
+                      const end = side === "old" ? hsp.oldEnd : hsp.newEnd;
+                      return (
                         <span
-                          key={index}
-                          className={residueClass(column, "old")}
-                        >
-                          {column.oldResidue}
-                        </span>
-                      ))}
-                    </span>
-                  </div>
-                  <div className="flex gap-3">
-                    <span className="w-24 shrink-0 text-right text-[9px] text-emerald-700 dark:text-emerald-300">
-                      Old peptides
-                    </span>
-                    <span>
-                      {line.map((column, index) => (
-                        <span
-                          key={index}
+                          key={`${side}-${hsp.id}`}
+                          title={`${hsp.selected ? "Selected" : "Alternate"} HSP: ${start}–${end}, ${formatNumber(hsp.identity, 1)}% identity`}
                           className={cn(
-                            "inline-block w-[1ch] border-b-2 text-center",
-                            column.oldPeptide
-                              ? "border-emerald-500"
-                              : "border-transparent",
+                            "absolute top-0.5 h-2 min-w-px rounded-sm border",
+                            hsp.selected
+                              ? "border-primary bg-primary/75"
+                              : "border-muted-foreground/60 bg-transparent",
                           )}
-                        >
-                          &nbsp;
-                        </span>
-                      ))}
-                    </span>
-                  </div>
-                  <div className="flex gap-3 text-muted-foreground/30">
-                    <span className="w-24 shrink-0" />
-                    <span>
-                      {line
-                        .map((column) =>
-                          column.type === "match"
-                            ? "|"
-                            : column.type === "substitution"
-                              ? "·"
-                              : " ",
-                        )
-                        .join("")}
-                    </span>
-                  </div>
-                  <div className="flex gap-3">
-                    <span className="w-24 shrink-0 text-right text-muted-foreground">
-                      New {newStart ?? "—"}
-                    </span>
-                    <span>
-                      {line.map((column, index) => (
-                        <span
-                          key={index}
-                          className={residueClass(column, "new")}
-                        >
-                          {column.newResidue}
-                        </span>
-                      ))}
-                    </span>
-                  </div>
-                  <div className="flex gap-3">
-                    <span className="w-24 shrink-0 text-right text-[9px] text-sky-700 dark:text-sky-300">
-                      New peptides
-                    </span>
-                    <span>
-                      {line.map((column, index) => (
-                        <span
-                          key={index}
-                          className={cn(
-                            "inline-block w-[1ch] border-b-2 text-center",
-                            column.newPeptide
-                              ? "border-sky-500"
-                              : "border-transparent",
-                          )}
-                        >
-                          &nbsp;
-                        </span>
-                      ))}
-                    </span>
+                          style={{
+                            left: `${((start - 1) / Math.max(1, protein?.length ?? 1)) * 100}%`,
+                            width: `${((end - start + 1) / Math.max(1, protein?.length ?? 1)) * 100}%`,
+                          }}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
               );
             })}
           </div>
+        )}
+      </div>
 
-          {lines.length > visibleLines.length && (
-            <div className="mt-5 flex items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
-              <span>
-                Showing the first{" "}
-                {(visibleLines.length * residuesPerLine).toLocaleString()} of{" "}
-                {alignment.columns.length.toLocaleString()} aligned positions.
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setExplorerOpen(true)}
-              >
-                <Maximize2 />
-                View entire sequence
-              </Button>
-            </div>
+      {view !== "diff" ? (
+        <>
+          {view === "refined" && refined.warnings.length > 0 && (
+            <Alert className="border-amber-300/60 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30">
+              <AlertTitle>Alignment refinement limit reached</AlertTitle>
+              <AlertDescription>
+                {refined.warnings.join(" ")} The affected region is not shown as
+                a biological match.
+              </AlertDescription>
+            </Alert>
           )}
-        </div>
+          <div className="overflow-x-auto rounded-xl border bg-card p-4 text-card-foreground">
+            <div className="mb-4 flex min-w-[680px] flex-wrap items-center gap-x-5 gap-y-2 border-b pb-3 text-[10px] text-muted-foreground">
+              <span>
+                <i className="mr-1.5 inline-block size-2 rounded-sm bg-rose-500/60" />
+                Substitution
+              </span>
+              <span>
+                <i className="mr-1.5 inline-block size-2 rounded-sm bg-violet-500/60" />
+                Only in Old
+              </span>
+              <span>
+                <i className="mr-1.5 inline-block size-2 rounded-sm bg-sky-500/60" />
+                Only in New
+              </span>
+              <span className="text-emerald-700 dark:text-emerald-300">
+                ━ Old detected peptide
+              </span>
+              <span className="text-sky-700 dark:text-sky-300">
+                ━ New detected peptide
+              </span>
+              <div className="ml-auto flex items-center gap-2">
+                <HelpLabel tooltip="Inline zoom changes residue size and the number of amino acids wrapped onto each line. It affects only legibility; use the full sequence explorer for continuous horizontal navigation.">
+                  <span className="font-medium text-foreground">Zoom</span>
+                </HelpLabel>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Zoom sequence out"
+                  onClick={() =>
+                    setZoom((current) => Math.max(70, current - 10))
+                  }
+                >
+                  <Minus />
+                </Button>
+                <Slider
+                  aria-label="Inline sequence zoom"
+                  className="w-24"
+                  min={70}
+                  max={180}
+                  step={5}
+                  value={[zoom]}
+                  onValueChange={(value) =>
+                    setZoom(Array.isArray(value) ? (value[0] ?? zoom) : value)
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Zoom sequence in"
+                  onClick={() =>
+                    setZoom((current) => Math.min(180, current + 10))
+                  }
+                >
+                  <Plus />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setZoom(100)}
+                >
+                  Reset
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-5">
+              {visibleLines.map((line, lineIndex) => {
+                const oldStart = line.find(
+                  (column) => column.oldPosition != null,
+                )?.oldPosition;
+                const newStart = line.find(
+                  (column) => column.newPosition != null,
+                )?.newPosition;
+                return (
+                  <div
+                    key={lineIndex}
+                    className="min-w-[680px] font-mono"
+                    style={{ fontSize: inlineFontSize, lineHeight: 1.15 }}
+                  >
+                    <div className="flex gap-3">
+                      <span className="w-24 shrink-0 text-right text-muted-foreground">
+                        Old {oldStart ?? "—"}
+                      </span>
+                      <span>
+                        {line.map((column, index) => (
+                          <span
+                            key={index}
+                            className={residueClass(column, "old")}
+                          >
+                            {column.oldResidue}
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                    <div className="flex gap-3">
+                      <span className="w-24 shrink-0 text-right text-[9px] text-emerald-700 dark:text-emerald-300">
+                        Old peptides
+                      </span>
+                      <span>
+                        {line.map((column, index) => (
+                          <span
+                            key={index}
+                            className={cn(
+                              "inline-block w-[1ch] border-b-2 text-center",
+                              column.oldPeptide
+                                ? "border-emerald-500"
+                                : "border-transparent",
+                            )}
+                          >
+                            &nbsp;
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                    <div className="flex gap-3 text-muted-foreground/30">
+                      <span className="w-24 shrink-0" />
+                      <span>
+                        {line
+                          .map((column) =>
+                            column.type === "match"
+                              ? "|"
+                              : column.type === "substitution"
+                                ? "·"
+                                : " ",
+                          )
+                          .join("")}
+                      </span>
+                    </div>
+                    <div className="flex gap-3">
+                      <span className="w-24 shrink-0 text-right text-muted-foreground">
+                        New {newStart ?? "—"}
+                      </span>
+                      <span>
+                        {line.map((column, index) => (
+                          <span
+                            key={index}
+                            className={residueClass(column, "new")}
+                          >
+                            {column.newResidue}
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                    <div className="flex gap-3">
+                      <span className="w-24 shrink-0 text-right text-[9px] text-sky-700 dark:text-sky-300">
+                        New peptides
+                      </span>
+                      <span>
+                        {line.map((column, index) => (
+                          <span
+                            key={index}
+                            className={cn(
+                              "inline-block w-[1ch] border-b-2 text-center",
+                              column.newPeptide
+                                ? "border-sky-500"
+                                : "border-transparent",
+                            )}
+                          >
+                            &nbsp;
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {lines.length > visibleLines.length && (
+              <div className="mt-5 flex items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
+                <span>
+                  Showing the first{" "}
+                  {(visibleLines.length * residuesPerLine).toLocaleString()} of{" "}
+                  {alignment.columns.length.toLocaleString()} aligned positions.
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setExplorerOpen(true)}
+                >
+                  <Maximize2 />
+                  View entire sequence
+                </Button>
+              </div>
+            )}
+          </div>
+        </>
       ) : (
         <div className="space-y-2 rounded-xl border bg-card p-4">
           {changeRuns.length ? (
@@ -421,6 +506,7 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
         alignment={alignment}
         oldProtein={sides.oldProtein}
         newProtein={sides.newProtein}
+        hsps={row.metrics?.hsps}
       />
     </div>
   );

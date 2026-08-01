@@ -1,5 +1,6 @@
 import type {
   AnalysisSettings,
+  AnyComparisonProject,
   ComparisonProject,
   StoredComparisonSummary,
 } from "./domain";
@@ -56,6 +57,11 @@ export type UpdateActionResponse = {
   accepted: boolean;
   state: DesktopUpdateState;
 };
+export type PdfReportRequest = {
+  mode: "filtered-summary" | "selected-details";
+  comparisonIds: string[];
+};
+export type TableExportFormat = "xlsx" | "csv" | "pdf";
 
 export type DesktopApi = {
   selectWorkbook: () => Promise<WorkbookSelection | undefined>;
@@ -65,15 +71,32 @@ export type DesktopApi = {
     listener: (progress: AnalysisProgress) => void,
   ) => () => void;
   listComparisons: () => Promise<StoredComparisonSummary[]>;
-  loadComparison: (comparisonId: string) => Promise<ComparisonProject>;
+  loadComparison: (comparisonId: string) => Promise<AnyComparisonProject>;
+  reanalyzeLegacyProject: (
+    project: AnyComparisonProject,
+    settings: AnalysisSettings,
+  ) => Promise<AnalysisResponse>;
   saveComparison: (
     comparisonId: string,
-    project: ComparisonProject,
+    project: AnyComparisonProject,
   ) => Promise<SaveResponse>;
   importProject: () => Promise<AnalysisResponse | undefined>;
-  exportProjectJson: (project: ComparisonProject) => Promise<ExportResponse>;
+  exportProjectJson: (project: AnyComparisonProject) => Promise<ExportResponse>;
   exportProjectWorkbook: (
-    project: ComparisonProject,
+    project: AnyComparisonProject,
+    comparisonIds: string[],
+  ) => Promise<ExportResponse>;
+  exportProjectCsv: (
+    project: AnyComparisonProject,
+    comparisonIds: string[],
+  ) => Promise<ExportResponse>;
+  exportProjectPdf: (
+    project: AnyComparisonProject,
+    request: PdfReportRequest,
+  ) => Promise<ExportResponse>;
+  exportPairFasta: (
+    project: AnyComparisonProject,
+    comparisonId: string,
   ) => Promise<ExportResponse>;
   diagnostics: () => Promise<DesktopDiagnostics>;
   revealDataDirectory: () => Promise<void>;
@@ -95,6 +118,10 @@ export const ipcChannels = {
   importProject: "comparisons:import",
   exportProjectJson: "comparisons:export-json",
   exportProjectWorkbook: "comparisons:export-xlsx",
+  exportProjectCsv: "comparisons:export-csv",
+  exportProjectPdf: "comparisons:export-pdf",
+  exportPairFasta: "comparisons:export-pair-fasta",
+  reanalyzeLegacyProject: "comparisons:reanalyze-legacy",
   diagnostics: "app:diagnostics",
   revealDataDirectory: "app:reveal-data-directory",
   updateState: "updates:state",
@@ -107,6 +134,7 @@ export const ipcChannels = {
 export type WorkerAnalysisRequest = AnalysisRequest & {
   jobId: string;
   blastBinDirectory?: string;
+  appVersion?: string;
 };
 
 export type WorkerMessage =

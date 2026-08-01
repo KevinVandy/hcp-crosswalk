@@ -4,7 +4,6 @@ import {
   CircleAlert,
   Database,
   Dna,
-  FileDown,
   FileJson,
   FlaskConical,
   HardDrive,
@@ -12,7 +11,14 @@ import {
   Settings2,
   Sparkles,
 } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  LabelList,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 import { ComparisonDetailSheet } from "@/components/comparison-detail-sheet";
 import { ComparisonTable } from "@/components/comparison-table";
@@ -39,15 +45,32 @@ import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { applyProjectSettings } from "@/lib/domain";
+import {
+  defaultSharedPeptideThreshold,
+  summarizeDetectedPeptides,
+  summarizeReviewDecisions,
+} from "@/lib/comparison-view";
 import { cn } from "@/lib/utils";
 import type {
   AnalysisSettings,
   ComparisonProject,
   ReviewStatus,
 } from "@/lib/domain";
+import type { TableExportFormat } from "@shared/ipc";
 
-const chartConfig = {
+const proteinChartConfig = {
   value: { label: "Proteins", color: "var(--chart-2)" },
+} satisfies ChartConfig;
+
+const peptideChartConfig = {
+  value: { label: "Peptides", color: "var(--chart-2)" },
+} satisfies ChartConfig;
+
+const decisionChartConfig = {
+  exactMatch: { label: "Exact Match", color: "#059669" },
+  equivalent: { label: "Equivalent", color: "#0891b2" },
+  unique: { label: "Unique", color: "#e11d48" },
+  pending: { label: "Unreviewed / Needs Review", color: "#64748b" },
 } satisfies ChartConfig;
 
 function formatNumber(value: number, digits = 0) {
@@ -112,6 +135,7 @@ function ThresholdControl({
   value,
   onChange,
   suffix = "%",
+  min = 0,
   max = 100,
 }: {
   label: string;
@@ -119,6 +143,7 @@ function ThresholdControl({
   value: number;
   onChange: (value: number) => void;
   suffix?: string;
+  min?: number;
   max?: number;
 }) {
   return (
@@ -135,7 +160,7 @@ function ThresholdControl({
       <Slider
         aria-label={label}
         value={[value]}
-        min={0}
+        min={min}
         max={max}
         step={1}
         onValueChange={(values) =>
@@ -175,7 +200,7 @@ function SettingsPanel({
       <CardContent className="space-y-5">
         <div className="space-y-4">
           <p className="text-xs font-semibold tracking-[0.12em] uppercase">
-            <HelpLabel tooltip="Sequence evidence comes from the pairwise alignment saved for each directional comparison. Query and target remain algorithm terms here because these settings still apply to the original analysis direction, even though the report views normalize records to Old and New.">
+            <HelpLabel tooltip="Sequence evidence is aggregated from a deterministic chain of non-overlapping BLAST high-scoring segment pairs. Identity and coverage thresholds reclassify existing candidate pairs; they do not rerun BLAST or change which HSPs were selected.">
               Sequence evidence
             </HelpLabel>
           </p>
@@ -183,24 +208,25 @@ function SettingsPanel({
             label="Identity"
             tooltip="The minimum percentage of aligned amino-acid positions that must be identical. Raising it demands closer residue agreement; changing it only reclassifies the existing alignment."
             value={settings.identityThreshold}
+            min={5}
             onChange={(value) => set("identityThreshold", value)}
           />
           <ThresholdControl
-            label="Query coverage"
-            tooltip="Query means the source protein that originally produced this saved comparison row, which can be Old or New. This threshold prevents a small matching fragment from representing the whole source protein."
-            value={settings.queryCoverageThreshold}
-            onChange={(value) => set("queryCoverageThreshold", value)}
+            label="Old coverage"
+            tooltip="The minimum percentage of the complete Old protein covered by the selected BLAST HSP chain. Requiring substantial Old coverage prevents a short shared domain from representing the full reference protein."
+            value={settings.oldCoverageThreshold}
+            onChange={(value) => set("oldCoverageThreshold", value)}
           />
           <ThresholdControl
-            label="Target coverage"
-            tooltip="Target means the saved best-match protein from the opposite search. This threshold requires enough of that candidate to align and can expose truncations, extensions, or domain-only matches."
-            value={settings.targetCoverageThreshold}
-            onChange={(value) => set("targetCoverageThreshold", value)}
+            label="New coverage"
+            tooltip="The minimum percentage of the complete New candidate covered by the selected BLAST HSP chain. Comparing it with Old coverage helps distinguish full-length counterparts from fragments or extensions."
+            value={settings.newCoverageThreshold}
+            onChange={(value) => set("newCoverageThreshold", value)}
           />
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div>
               <p className="text-xs font-medium">
-                <HelpLabel tooltip="When enabled, identity, query coverage, and target coverage must all meet their thresholds. When disabled, any one can pass, which is much more permissive for partial or uneven matches.">
+                <HelpLabel tooltip="When enabled, identity, Old coverage, and New coverage must all meet their thresholds. When disabled, any one can pass, which is deliberately permissive for partial or uneven sequence relationships.">
                   Require every sequence gate
                 </HelpLabel>
               </p>
@@ -218,13 +244,27 @@ function SettingsPanel({
         <Separator />
         <div className="space-y-4">
           <p className="text-xs font-semibold tracking-[0.12em] uppercase">
-            <HelpLabel tooltip="Peptide evidence uses the sequences actually identified in the MS search, not just predicted protein similarity. These gates retain their existing directional calculation while the detail view presents Old and New detections independently.">
+            <HelpLabel tooltip="Shared peptide evidence is the primary experimental relationship signal: the same unmodified peptide sequence must have been identified in both searches for these protein records. In-silico occurrence alone does not count as shared detection.">
               Peptide evidence
             </HelpLabel>
           </p>
           <ThresholdControl
+            label="Shared detected peptides"
+            tooltip="The minimum number of distinct unmodified peptide sequences observed for both the Old protein and New candidate. The default requires one shared detected peptide; increasing it makes the Likely equivalent gate more selective."
+            value={settings.minimumSharedPeptides}
+            max={15}
+            suffix=""
+            onChange={(value) => set("minimumSharedPeptides", value)}
+          />
+          <ThresholdControl
+            label="Shared containment"
+            tooltip="Shared containment divides shared detected peptides by the smaller of the Old and New detected-peptide sets. It asks whether the smaller experimental evidence set is substantially explained by the same protein pair."
+            value={settings.minimumSharedPercent}
+            onChange={(value) => set("minimumSharedPercent", value)}
+          />
+          <ThresholdControl
             label="Mappable peptides"
-            tooltip="The minimum number of observed source peptide sequences that must also occur exactly in the saved best-match protein. This remains the existing assessment calculation and is distinct from the new display-only shared-detection count."
+            tooltip="The minimum number of observed peptides from either side whose amino-acid sequence occurs exactly in the opposite protein. This can support the Sequence-related only tier, but it does not substitute for experimental detection in both searches."
             value={settings.minimumMappablePeptides}
             max={15}
             suffix=""
@@ -232,7 +272,7 @@ function SettingsPanel({
           />
           <ThresholdControl
             label="Mappable fraction"
-            tooltip="The mapped fraction is mapped source peptides divided by all considered source peptides for the original row direction. It prevents a protein with many observed peptides from passing because only a few happen to occur in the candidate sequence."
+            tooltip="The mapped fraction is evaluated independently in both directions and passes if either side satisfies the configured count and fraction gates. It is in-silico support only; the shared-detection gates remain separate."
             value={settings.minimumMappablePercent}
             onChange={(value) => set("minimumMappablePercent", value)}
           />
@@ -256,8 +296,8 @@ function SettingsPanel({
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div>
               <p className="text-xs font-medium">
-                <HelpLabel tooltip="When enabled, both the mapped-peptide count and mapped fraction must meet their thresholds. When disabled, either one can pass, so a high count or high fraction alone may support equivalence.">
-                  Require both peptide gates
+                <HelpLabel tooltip="When enabled, both the mapped-peptide count and mapped fraction must pass in at least one direction. When disabled, either gate can provide in-silico sequence support, which is substantially more permissive.">
+                  Require both mapping gates
                 </HelpLabel>
               </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -266,19 +306,11 @@ function SettingsPanel({
             </div>
             <Switch
               aria-label="Require both peptide gates"
-              checked={settings.requireAllPeptideGates}
-              onCheckedChange={(value) => set("requireAllPeptideGates", value)}
+              checked={settings.requireAllMappableGates}
+              onCheckedChange={(value) => set("requireAllMappableGates", value)}
             />
           </div>
         </div>
-        <Alert className="border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
-          <CircleAlert />
-          <AlertTitle>Balanced preset</AlertTitle>
-          <AlertDescription>
-            90% identity, 80% coverage on both sequences, and ≥3 mapped peptides
-            covering ≥50%.
-          </AlertDescription>
-        </Alert>
       </CardContent>
     </Card>
   );
@@ -287,37 +319,120 @@ function SettingsPanel({
 export function ProteinDashboard({
   project,
   onProjectChange,
-  onExportXlsx,
   onExportJson,
   onNewProject,
   exporting,
   saveState,
   desktopShell = false,
+  legacyReadOnly = false,
+  onReanalyzeLegacy,
+  onExportTable,
+  onExportPairFasta,
 }: {
   project: ComparisonProject;
   onProjectChange: (project: ComparisonProject) => void;
-  onExportXlsx: () => void;
   onExportJson: () => void;
   onNewProject: () => void;
   exporting: boolean;
   saveState: "saved" | "saving" | "error";
   desktopShell?: boolean;
+  legacyReadOnly?: boolean;
+  onReanalyzeLegacy?: () => void;
+  onExportTable?: (
+    format: TableExportFormat,
+    scope: { filteredIds: string[]; selectedIds: string[] },
+  ) => void;
+  onExportPairFasta?: (comparisonId: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const selected = project.rows.find((row) => row.id === selectedId);
   const chartData = [
-    { label: "Exact", value: project.counts.both, fill: "#059669" },
-    { label: "Old only", value: project.counts.oldOnly, fill: "#64748b" },
-    { label: "New only", value: project.counts.newOnly, fill: "#0ea5e9" },
+    {
+      label: "Exact",
+      value: project.counts.databasePartition.both,
+      fill: "#059669",
+    },
+    {
+      label: "Old only",
+      value: project.counts.databasePartition.oldOnly,
+      fill: "#64748b",
+    },
+    {
+      label: "New only",
+      value: project.counts.databasePartition.newOnly,
+      fill: "#0ea5e9",
+    },
   ];
+  const peptideSupportedCandidateCount = project.rows.filter(
+    (row) =>
+      row.peptideMetrics.sharedDetectedCount > defaultSharedPeptideThreshold,
+  ).length;
   const assessmentData = [
     {
       label: "Equivalent",
-      value: project.counts.likelyEquivalent,
+      value: project.counts.bestOld.likelyEquivalent,
       fill: "#0891b2",
     },
-    { label: "Related", value: project.counts.related, fill: "#d97706" },
-    { label: "Unique", value: project.counts.unique, fill: "#e11d48" },
+    {
+      label: "Related",
+      value: project.counts.bestOld.related,
+      fill: "#d97706",
+    },
+    {
+      label: "Unique",
+      value: project.counts.bestOld.unique,
+      fill: "#e11d48",
+    },
+  ];
+  const peptideSummary = summarizeDetectedPeptides(
+    project.oldDatabase.proteins,
+    project.newDatabase.proteins,
+  );
+  const peptideSummaryData = [
+    {
+      label: "Old total",
+      value: peptideSummary.oldTotal,
+      fill: "#64748b",
+    },
+    {
+      label: "New total",
+      value: peptideSummary.newTotal,
+      fill: "#0ea5e9",
+    },
+    {
+      label: "Old unique",
+      value: peptideSummary.oldUnique,
+      fill: "#d97706",
+    },
+    {
+      label: "New unique",
+      value: peptideSummary.newUnique,
+      fill: "#8b5cf6",
+    },
+  ];
+  const reviewSummary = summarizeReviewDecisions(project.rows);
+  const reviewSummaryData = [
+    {
+      label: "Exact/Equiv",
+      exactMatch: reviewSummary.exactMatch,
+      equivalent: reviewSummary.equivalent,
+      unique: 0,
+      pending: 0,
+    },
+    {
+      label: "Unique",
+      exactMatch: 0,
+      equivalent: 0,
+      unique: reviewSummary.unique,
+      pending: 0,
+    },
+    {
+      label: "Unreviewed",
+      exactMatch: 0,
+      equivalent: 0,
+      unique: 0,
+      pending: reviewSummary.unreviewed + reviewSummary.needsReview,
+    },
   ];
 
   const updateSettings = (settings: AnalysisSettings) =>
@@ -387,54 +502,64 @@ export function ProteinDashboard({
               <FileJson />
               Project JSON
             </Button>
-            <Button onClick={onExportXlsx} disabled={exporting}>
-              <FileDown />
-              {exporting ? "Preparing…" : "Export XLSX"}
-            </Button>
           </div>
         </div>
       )}
 
-      {project.engine.name !== "NCBI BLAST+" && (
-        <Alert className="mb-5 border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+      {legacyReadOnly && (
+        <Alert className="mb-5 border-amber-300/60 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
           <CircleAlert />
-          <AlertTitle>Exploratory alignment engine</AlertTitle>
-          <AlertDescription>{project.engine.message}</AlertDescription>
+          <AlertTitle>Version-1 comparison opened read-only</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              This report preserves the original directional rows and scores.
+              Reanalysis creates a separate version-2 project using multi-HSP
+              BLAST and shared detected-peptide evidence.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              onClick={onReanalyzeLegacy}
+              disabled={!onReanalyzeLegacy}
+            >
+              Reanalyze with v2
+            </Button>
+          </AlertDescription>
         </Alert>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
-          label="Sequence groups"
-          tooltip="Proteins with identical full amino-acid sequences within one result set are grouped together even if their accessions or FASTA headers differ. This is the number of saved directional comparison rows; the table below adds a separate Old-protein presentation grouping."
-          value={project.rows.length}
-          detail={`${project.oldDatabase.summary.sequenceGroups} Old · ${project.newDatabase.summary.sequenceGroups} New`}
+          label="Candidate pairs"
+          tooltip="The headline counts canonical Old/New pairs with more than one distinct unmodified peptide detected in both searches, matching the table’s default filter. The smaller text retains the complete number of candidate pairs generated by BLAST and shared-peptide discovery."
+          value={peptideSupportedCandidateCount}
+          detail={`${project.rows.length.toLocaleString()} total comparisons`}
           tone="slate"
         />
         <MetricCard
           label="Exact in both"
           tooltip="A complete amino-acid sequence was detected in both Old and New. Accessions, preferred names, and descriptions can still differ, so both records remain visible in the comparison sidebar."
-          value={project.counts.both}
+          value={project.counts.databasePartition.both}
           detail="Identical full protein sequence"
           tone="emerald"
         />
         <MetricCard
           label="Likely equivalent"
           tooltip="The sequences are not identical, but both the sequence-evidence and peptide-evidence gates pass under the current settings. This is strong crosswalk evidence, not proof that every annotation or biological isoform is interchangeable."
-          value={project.counts.likelyEquivalent}
-          detail="Passes sequence and peptide gates"
+          value={project.counts.bestOld.likelyEquivalent}
+          detail="Best candidate per Old protein"
           tone="blue"
         />
         <MetricCard
           label="Potentially unique"
-          tooltip="Neither evidence group passes for the saved best candidate under the current settings. Treat this as a prioritized follow-up flag rather than proof that the protein is biologically new or absent from the other database."
-          value={project.counts.unique}
-          detail="Fails current equivalence gates"
+          tooltip="No shared detected peptide, sequence gate, or directional in-silico mapping gate supports the best current candidate. Treat this as prioritized follow-up rather than proof that the protein is biologically new or absent."
+          value={project.counts.bestOld.unique}
+          detail="Best candidate per Old protein"
           tone="violet"
         />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Card className="gap-4">
           <CardHeader>
             <CardTitle>
@@ -448,28 +573,31 @@ export function ProteinDashboard({
           </CardHeader>
           <CardContent>
             <ChartContainer
-              config={chartConfig}
+              config={proteinChartConfig}
               className="aspect-auto h-[220px] w-full"
             >
               <BarChart
                 data={chartData}
-                layout="vertical"
-                margin={{ left: 10, right: 28 }}
+                margin={{ top: 22, left: 0, right: 6 }}
               >
-                <CartesianGrid horizontal={false} />
-                <YAxis
-                  dataKey="label"
-                  type="category"
-                  tickLine={false}
-                  axisLine={false}
-                  width={68}
-                />
-                <XAxis type="number" hide />
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} />
+                <YAxis hide />
                 <ChartTooltip
                   cursor={false}
                   content={<ChartTooltipContent hideLabel />}
                 />
-                <Bar dataKey="value" radius={5} />
+                <Bar dataKey="value" radius={[5, 5, 0, 0]}>
+                  <LabelList
+                    dataKey="value"
+                    position="top"
+                    offset={8}
+                    formatter={(value) =>
+                      typeof value === "number" ? formatNumber(value) : value
+                    }
+                    className="fill-foreground text-[11px] font-semibold tabular-nums"
+                  />
+                </Bar>
               </BarChart>
             </ChartContainer>
             <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
@@ -488,8 +616,8 @@ export function ProteinDashboard({
         <Card className="gap-4">
           <CardHeader>
             <CardTitle>
-              <HelpLabel tooltip="This chart classifies non-exact directional comparison rows using their saved alignment and mapped-peptide evidence. The counts can change with sensitivity settings, while the underlying candidate pairs and alignments remain fixed.">
-                Unmatched sequence assessment
+              <HelpLabel tooltip="This chart counts the best retained New candidate for each Old protein, so lower-ranked alternates do not inflate the biological summary. Sensitivity settings can reclassify pairs, while BLAST HSPs and candidate origins remain fixed.">
+                Best crosswalk assessment
               </HelpLabel>
             </CardTitle>
             <CardDescription>
@@ -498,10 +626,13 @@ export function ProteinDashboard({
           </CardHeader>
           <CardContent>
             <ChartContainer
-              config={chartConfig}
+              config={proteinChartConfig}
               className="aspect-auto h-[220px] w-full"
             >
-              <BarChart data={assessmentData} margin={{ left: 0, right: 6 }}>
+              <BarChart
+                data={assessmentData}
+                margin={{ top: 22, left: 0, right: 6 }}
+              >
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="label" tickLine={false} axisLine={false} />
                 <YAxis hide />
@@ -509,18 +640,203 @@ export function ProteinDashboard({
                   cursor={false}
                   content={<ChartTooltipContent hideLabel />}
                 />
-                <Bar dataKey="value" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="value" radius={[5, 5, 0, 0]}>
+                  <LabelList
+                    dataKey="value"
+                    position="top"
+                    offset={8}
+                    formatter={(value) =>
+                      typeof value === "number" ? formatNumber(value) : value
+                    }
+                    className="fill-foreground text-[11px] font-semibold tabular-nums"
+                  />
+                </Bar>
               </BarChart>
             </ChartContainer>
             <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
-              <HelpLabel tooltip="Both alignment-based sequence evidence and directional mapped-peptide evidence pass. This supports treating the records as the same underlying protein for crosswalk purposes.">
+              <HelpLabel tooltip="The selected BLAST HSP chain passes identity and Old/New coverage thresholds, and at least the configured number and containment of peptides were detected in both searches.">
                 Equivalent
               </HelpLabel>
-              <HelpLabel tooltip="Only one evidence group passes: either the sequence alignment or peptide gates, but not both. These candidates normally need analyst review because their evidence is mixed.">
+              <HelpLabel tooltip="At least one unmodified peptide sequence was experimentally detected for both records, but the stricter Likely equivalent sequence and shared-containment gates do not all pass.">
                 Related
               </HelpLabel>
-              <HelpLabel tooltip="Neither evidence group passes for the saved candidate under current settings. This raises investigation priority but does not by itself prove a novel HCP.">
+              <HelpLabel tooltip="No shared detection, sequence gate, or mapping gate supports the best retained candidate. This raises investigation priority but does not prove a novel HCP.">
                 Unique
+              </HelpLabel>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="gap-4">
+          <CardHeader>
+            <CardTitle>
+              <HelpLabel tooltip="This chart compares distinct unmodified peptide sequences identified in the retained Old and New protein sets. A peptide assigned to multiple proteins within one search is counted once, and unique means that sequence was not detected anywhere in the other search.">
+                Peptide summary
+              </HelpLabel>
+            </CardTitle>
+            <CardDescription>
+              Observed peptide evidence across both database searches.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ChartContainer
+              config={peptideChartConfig}
+              className="aspect-auto h-[220px] w-full"
+            >
+              <BarChart
+                data={peptideSummaryData}
+                margin={{ top: 22, left: 0, right: 6 }}
+              >
+                <CartesianGrid vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tickLine={false}
+                  axisLine={false}
+                  interval={0}
+                  fontSize={11}
+                />
+                <YAxis hide />
+                <ChartTooltip
+                  cursor={false}
+                  content={<ChartTooltipContent hideLabel />}
+                />
+                <Bar dataKey="value" radius={[5, 5, 0, 0]}>
+                  <LabelList
+                    dataKey="value"
+                    position="top"
+                    offset={8}
+                    formatter={(value) =>
+                      typeof value === "number" ? formatNumber(value) : value
+                    }
+                    className="fill-foreground text-[11px] font-semibold tabular-nums"
+                  />
+                </Bar>
+              </BarChart>
+            </ChartContainer>
+            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
+              <HelpLabel tooltip="The number of distinct unmodified peptide sequences identified in the Old database search across all retained proteins. Repeated assignment of the same sequence to multiple proteins does not increase this count.">
+                Old total
+              </HelpLabel>
+              <HelpLabel tooltip="The number of distinct unmodified peptide sequences identified in the New database search across all retained proteins. This reflects observed MS evidence rather than every theoretical peptide in the FASTA database.">
+                New total
+              </HelpLabel>
+              <HelpLabel tooltip="Distinct peptide sequences detected in the Old search but nowhere in the New search. This is peptide-level uniqueness and does not by itself establish that the parent protein is unique.">
+                Old unique
+              </HelpLabel>
+              <HelpLabel tooltip="Distinct peptide sequences detected in the New search but nowhere in the Old search. Database assignment and protein grouping can change even when related protein evidence exists on the Old side.">
+                New unique
+              </HelpLabel>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="gap-4">
+          <CardHeader>
+            <CardTitle>
+              <HelpLabel tooltip="This chart summarizes analyst decisions across candidate-pair rows. Exact Match and Equivalent are stacked to show accepted crosswalks, while the pending bar combines Unreviewed and Needs Review rows only when they have at least one shared detected peptide.">
+                Reviewed decisions summary
+              </HelpLabel>
+            </CardTitle>
+            <CardDescription>
+              Automatic and analyst-set crosswalk decisions.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ChartContainer
+              config={decisionChartConfig}
+              className="aspect-auto h-[220px] w-full"
+            >
+              <BarChart
+                data={reviewSummaryData}
+                margin={{ top: 22, left: 0, right: 6 }}
+              >
+                <CartesianGrid vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tickLine={false}
+                  axisLine={false}
+                  interval={0}
+                  fontSize={11}
+                />
+                <YAxis hide />
+                <ChartTooltip
+                  cursor={false}
+                  content={<ChartTooltipContent />}
+                />
+                <Bar
+                  dataKey="exactMatch"
+                  stackId="decision"
+                  fill="var(--color-exactMatch)"
+                >
+                  <LabelList
+                    dataKey="exactMatch"
+                    position="center"
+                    formatter={(value) =>
+                      typeof value === "number" && value > 0
+                        ? formatNumber(value)
+                        : ""
+                    }
+                    className="fill-white text-[10px] font-semibold tabular-nums"
+                  />
+                </Bar>
+                <Bar
+                  dataKey="equivalent"
+                  stackId="decision"
+                  fill="var(--color-equivalent)"
+                >
+                  <LabelList
+                    dataKey="equivalent"
+                    position="center"
+                    formatter={(value) =>
+                      typeof value === "number" && value > 0
+                        ? formatNumber(value)
+                        : ""
+                    }
+                    className="fill-white text-[10px] font-semibold tabular-nums"
+                  />
+                </Bar>
+                <Bar
+                  dataKey="unique"
+                  stackId="decision"
+                  fill="var(--color-unique)"
+                >
+                  <LabelList
+                    dataKey="unique"
+                    position="center"
+                    formatter={(value) =>
+                      typeof value === "number" && value > 0
+                        ? formatNumber(value)
+                        : ""
+                    }
+                    className="fill-white text-[10px] font-semibold tabular-nums"
+                  />
+                </Bar>
+                <Bar
+                  dataKey="pending"
+                  stackId="decision"
+                  fill="var(--color-pending)"
+                  radius={[5, 5, 0, 0]}
+                >
+                  <LabelList
+                    dataKey="pending"
+                    position="center"
+                    formatter={(value) =>
+                      typeof value === "number" && value > 0
+                        ? formatNumber(value)
+                        : ""
+                    }
+                    className="fill-white text-[10px] font-semibold tabular-nums"
+                  />
+                </Bar>
+              </BarChart>
+            </ChartContainer>
+            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
+              <HelpLabel tooltip="Exact Match is assigned automatically when both complete protein sequences and their detected peptide sets are identical. Equivalent is assigned automatically when non-identical proteins share more than five detected peptides with 100% containment, or when an analyst selects it.">
+                Exact/Equivalent
+              </HelpLabel>
+              <HelpLabel tooltip="Unique records the analyst conclusion that the Old and New candidates should not be treated as the same protein entity. It is a review decision and remains separate from the computed sequence assessment.">
+                Unique
+              </HelpLabel>
+              <HelpLabel tooltip="This bar combines untouched Unreviewed rows with rows explicitly marked Needs Review, excluding pairs with zero shared detected peptides. It represents peptide-supported candidates that still require a final analyst decision.">
+                Unreviewed
               </HelpLabel>
             </div>
           </CardContent>
@@ -528,17 +844,43 @@ export function ProteinDashboard({
       </div>
 
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <ComparisonTable
-          project={project}
-          onSelect={(row) => setSelectedId(row.id)}
-        />
-        <SettingsPanel settings={project.settings} onChange={updateSettings} />
+        <div className="min-w-0 space-y-3">
+          <ComparisonTable
+            project={project}
+            onSelect={(row) => setSelectedId(row.id)}
+            onReview={legacyReadOnly ? undefined : review}
+            onExport={legacyReadOnly ? undefined : onExportTable}
+            exporting={exporting}
+          />
+        </div>
+        {legacyReadOnly ? (
+          <Card className="h-fit">
+            <CardHeader>
+              <CardTitle>Legacy settings</CardTitle>
+              <CardDescription>
+                Version-1 thresholds are preserved and cannot be edited in
+                place.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button onClick={onReanalyzeLegacy} className="w-full">
+                Reanalyze with v2
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <SettingsPanel
+            settings={project.settings}
+            onChange={updateSettings}
+          />
+        )}
       </div>
 
       <ComparisonDetailSheet
         row={selected}
         onClose={() => setSelectedId(undefined)}
         onReview={review}
+        onExportPairFasta={onExportPairFasta}
       />
     </main>
   );

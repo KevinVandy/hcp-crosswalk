@@ -1,17 +1,29 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 
 import { ComparisonDetailSheet } from "@/components/comparison-detail-sheet";
 import { ComparisonTable } from "@/components/comparison-table";
 import { PeptideEvidenceTable } from "@/components/peptide-evidence-table";
+import { ProteinDashboard } from "@/components/protein-dashboard";
 import { SequenceAlignment } from "@/components/sequence-alignment";
 import type {
   ComparisonProject,
   ComparisonRow,
   PeptideEvidence,
   ProteinGroup,
+} from "@/lib/domain";
+import {
+  blastParameters,
+  buildPeptidePairMetrics,
+  deriveCounts,
 } from "@/lib/domain";
 
 beforeAll(() => {
@@ -72,31 +84,61 @@ function comparison(
   classification: ComparisonRow["classification"],
   peptidePercent: number,
 ): ComparisonRow {
+  const oldProtein = source.side === "old" ? source : target;
+  const newProtein = source.side === "new" ? source : target;
+  const alignment = {
+    id: `hsp:${id}`,
+    direction:
+      source.side === "old" ? ("old-to-new" as const) : ("new-to-old" as const),
+    oldStart: 1,
+    oldEnd: oldProtein.length,
+    newStart: 1,
+    newEnd: newProtein.length,
+    oldAligned: oldProtein.sequence,
+    newAligned: newProtein.sequence,
+    identity: classification === "exact" ? 100 : 80,
+    positiveSimilarity: 90,
+    alignedLength: oldProtein.length,
+    identicalResidues: oldProtein.length,
+    positiveResidues: oldProtein.length,
+    gaps: 0,
+    gapOpenings: 0,
+    eValue: 0,
+    bitScore: 100,
+    selected: true,
+  };
+  const peptideMetrics = buildPeptidePairMetrics(oldProtein, newProtein);
   return {
     id,
-    sourceSide: source.side,
-    source,
-    target,
+    oldProtein,
+    newProtein,
+    candidateBasis: [
+      source.side === "old" ? "blast-old-to-new" : "blast-new-to-old",
+    ],
     metrics: {
       identity: classification === "exact" ? 100 : 80,
       positiveSimilarity: 90,
-      queryCoverage: 100,
-      targetCoverage: 90,
-      alignedLength: source.length,
-      queryStart: 1,
-      queryEnd: source.length,
-      targetStart: 1,
-      targetEnd: target.length,
-      queryAligned: source.sequence,
-      targetAligned: target.sequence,
+      oldCoverage: 100,
+      newCoverage: 90,
+      alignedLength: oldProtein.length,
+      bitScore: 100,
+      eValue: 0,
+      primaryHspId: alignment.id,
+      selectedHspIds: [alignment.id],
+      hsps: [alignment],
+      metricDirection: alignment.direction,
+    },
+    peptideMetrics: {
+      ...peptideMetrics,
+      oldDetectedCount: Math.max(2, peptideMetrics.oldDetectedCount),
+      newDetectedCount: Math.max(2, peptideMetrics.newDetectedCount),
+      sharedDetectedCount: Math.max(2, peptideMetrics.sharedDetectedCount),
+      sharedContainmentPercent: peptidePercent,
     },
     exact: classification === "exact",
     sequencePass: classification !== "unique",
-    mappablePeptideCount: Math.round(
-      (source.peptideCount * peptidePercent) / 100,
-    ),
-    mappablePeptidePercent: peptidePercent,
-    peptidePass: classification === "exact",
+    sharedPeptidePass: classification === "exact",
+    mappablePass: classification !== "unique",
     classification,
     reviewStatus: "unreviewed",
     reviewNote: "",
@@ -107,10 +149,11 @@ function project(rows: ComparisonRow[]): ComparisonProject {
   const oldProteins = [
     ...new Map(
       rows
-        .flatMap((row) => [
-          row.source.side === "old" ? [row.source.id, row.source] : undefined,
-          row.target?.side === "old" ? [row.target.id, row.target] : undefined,
-        ])
+        .map((row) =>
+          row.oldProtein
+            ? ([row.oldProtein.id, row.oldProtein] as const)
+            : undefined,
+        )
         .filter(
           (entry): entry is [string, ProteinGroup] => entry !== undefined,
         ),
@@ -119,31 +162,36 @@ function project(rows: ComparisonRow[]): ComparisonProject {
   const newProteins = [
     ...new Map(
       rows
-        .flatMap((row) => [
-          row.source.side === "new" ? [row.source.id, row.source] : undefined,
-          row.target?.side === "new" ? [row.target.id, row.target] : undefined,
-        ])
+        .map((row) =>
+          row.newProtein
+            ? ([row.newProtein.id, row.newProtein] as const)
+            : undefined,
+        )
         .filter(
           (entry): entry is [string, ProteinGroup] => entry !== undefined,
         ),
     ).values(),
   ];
   return {
-    version: 1,
+    version: 2,
     createdAt: new Date(0).toISOString(),
     engine: {
       name: "NCBI BLAST+",
       message: "test",
+      parameters: blastParameters,
     },
+    provenance: { algorithmVersion: "2.0" },
     settings: {
       minimumPeptides: 3,
       identityThreshold: 90,
-      queryCoverageThreshold: 80,
-      targetCoverageThreshold: 80,
+      oldCoverageThreshold: 80,
+      newCoverageThreshold: 80,
+      minimumSharedPeptides: 3,
+      minimumSharedPercent: 50,
       minimumMappablePeptides: 3,
       minimumMappablePercent: 50,
       requireAllSequenceGates: true,
-      requireAllPeptideGates: true,
+      requireAllMappableGates: true,
       proteotypicOnly: false,
     },
     oldDatabase: {
@@ -174,23 +222,240 @@ function project(rows: ComparisonRow[]): ComparisonProject {
       },
       proteins: newProteins,
     },
-    counts: {
-      both: rows.filter((row) => row.exact).length,
-      oldOnly: rows.filter((row) => row.sourceSide === "old" && !row.exact)
-        .length,
-      newOnly: rows.filter((row) => row.sourceSide === "new" && !row.exact)
-        .length,
-      likelyEquivalent: rows.filter(
-        (row) => row.classification === "likely-equivalent",
-      ).length,
-      related: rows.filter((row) => row.classification === "related").length,
-      unique: rows.filter((row) => row.classification === "unique").length,
-    },
+    counts: deriveCounts(rows),
     rows,
   };
 }
 
 describe("comparison table grouping", () => {
+  it("hides comparisons with zero or one shared peptide by default", () => {
+    const oldProtein = protein("old", "OLD-1", "ABCDE");
+    const rows = [0, 1, 2].map((sharedDetectedCount) => {
+      const row = comparison(
+        `shared-${sharedDetectedCount}`,
+        oldProtein,
+        protein("new", `NEW-${sharedDetectedCount}`, "ABCDE"),
+        "related",
+        100,
+      );
+      return {
+        ...row,
+        peptideMetrics: {
+          ...row.peptideMetrics,
+          sharedDetectedCount,
+        },
+      };
+    });
+
+    render(<ComparisonTable project={project(rows)} onSelect={vi.fn()} />);
+
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.getAttribute("data-slot") === "card-description" &&
+          element.textContent?.includes("· 1 comparison rows") === true,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Filter by shared detected peptide count",
+      }).textContent,
+    ).toContain("Shared peptides > 1");
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Filter by shared detected peptide count",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.getAttribute("data-slot") === "card-description" &&
+          element.textContent?.includes("· 3 comparison rows") === true,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Shared detected peptide count")).toBeNull();
+  });
+
+  it("selects filtered rows and exports XLSX by default", () => {
+    const oldProtein = protein("old", "OLD-1", "ABCDE");
+    const newProtein = protein("new", "NEW-1", "ABCDE");
+    const comparisonProject = project([
+      comparison("one", oldProtein, newProtein, "exact", 100),
+    ]);
+    const onExport = vi.fn();
+
+    render(
+      <ComparisonTable
+        project={comparisonProject}
+        onSelect={vi.fn()}
+        onExport={onExport}
+      />,
+    );
+
+    expect(
+      screen.getByRole("combobox", { name: "Export format" }).textContent,
+    ).toContain("XLSX");
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Select up to 25 filtered comparisons for detailed PDF report",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    expect(onExport).toHaveBeenCalledWith("xlsx", {
+      filteredIds: ["one"],
+      selectedIds: ["one"],
+    });
+  });
+
+  it("edits review decisions inline and reveals saved notes", async () => {
+    const oldProtein = protein("old", "OLD-1", "ABCDE");
+    const newProtein = protein("new", "NEW-1", "ABCDE");
+    const baseRow = comparison("one", oldProtein, newProtein, "exact", 100);
+    const reviewedRow = {
+      ...baseRow,
+      reviewStatus: "equivalent" as const,
+      reviewNote: "Confirmed against the historical sample.",
+    };
+    const onReview = vi.fn();
+
+    render(
+      <ComparisonTable
+        project={project([reviewedRow])}
+        onSelect={vi.fn()}
+        onReview={onReview}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand comparison group" }),
+    );
+    const editableDecision = screen
+      .getAllByRole("combobox", { name: /Review decision for/ })
+      .find((element) => !(element as HTMLButtonElement).disabled);
+    expect(editableDecision).toBeTruthy();
+    fireEvent.click(editableDecision!);
+    const uniqueOption = screen.getByRole("option", { name: "Unique" });
+    fireEvent.pointerDown(uniqueOption, { pointerType: "mouse", button: 0 });
+    fireEvent.click(uniqueOption);
+    await waitFor(() =>
+      expect(onReview).toHaveBeenCalledWith(
+        "one",
+        "unique",
+        "Confirmed against the historical sample.",
+      ),
+    );
+
+    fireEvent.focus(screen.getAllByLabelText("Show review note")[0]!);
+    expect(
+      await screen.findByText("Confirmed against the historical sample."),
+    ).toBeTruthy();
+  });
+
+  it("filters comparisons by review decision and note presence", () => {
+    const rows = [
+      {
+        ...comparison(
+          "equivalent-with-note",
+          protein("old", "OLD-1", "ABCDE"),
+          protein("new", "NEW-1", "ABCDE"),
+          "related",
+          100,
+        ),
+        reviewStatus: "equivalent" as const,
+        reviewNote: "Confirmed from historical evidence.",
+      },
+      {
+        ...comparison(
+          "equivalent-without-note",
+          protein("old", "OLD-2", "ABCDE"),
+          protein("new", "NEW-2", "ABCDE"),
+          "related",
+          100,
+        ),
+        reviewStatus: "equivalent" as const,
+        reviewNote: "",
+      },
+      {
+        ...comparison(
+          "unique-without-note",
+          protein("old", "OLD-3", "ABCDE"),
+          protein("new", "NEW-3", "ABCDE"),
+          "unique",
+          100,
+        ),
+        reviewStatus: "unique" as const,
+        reviewNote: "",
+      },
+    ];
+
+    render(<ComparisonTable project={project(rows)} onSelect={vi.fn()} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter by Review decision" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: /Equivalent/ }));
+
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.getAttribute("data-slot") === "card-description" &&
+          element.textContent?.includes("· 2 comparison rows") === true,
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter by Review notes" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: /^Has notes/ }));
+
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.getAttribute("data-slot") === "card-description" &&
+          element.textContent?.includes("· 1 comparison rows") === true,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("OLD-1")).toBeTruthy();
+    expect(screen.queryByText("OLD-2")).toBeNull();
+    expect(screen.queryByText("OLD-3")).toBeNull();
+  });
+
+  it("keeps expanded groups open when comparison data changes", () => {
+    const oldProtein = protein("old", "OLD-1", "ABCDE");
+    const newProtein = protein("new", "NEW-1", "ABCDE");
+    const baseRow = comparison("one", oldProtein, newProtein, "exact", 100);
+    const view = render(
+      <ComparisonTable project={project([baseRow])} onSelect={vi.fn()} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand comparison group" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Collapse comparison group" }),
+    ).toBeTruthy();
+
+    view.rerender(
+      <ComparisonTable
+        project={project([
+          {
+            ...baseRow,
+            reviewStatus: "unique",
+            reviewNote: "Updated without closing the group.",
+          },
+        ])}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Collapse comparison group" }),
+    ).toBeTruthy();
+  });
+
   it("labels both toolbars and places peptide evidence before sequence metrics", () => {
     const oldProtein = protein("old", "OLD-1", "ABCDE", [
       peptide("ABC", 1, 10),
@@ -224,40 +489,52 @@ describe("comparison table grouping", () => {
     const headerElements = screen.getAllByRole("columnheader");
     const headers = headerElements.map((header) => header.textContent ?? "");
     const peptideHeader = headers.findIndex((header) =>
-      header.includes("Peptide match"),
+      header.includes("Shared detected"),
+    );
+    const assessmentHeader = headers.findIndex((header) =>
+      header.includes("Assessment"),
+    );
+    const decisionHeader = headers.findIndex((header) =>
+      header.includes("Decision"),
     );
     const identityHeader = headers.findIndex((header) =>
       header.includes("Identity"),
     );
-    const coverageHeader = headers.findIndex((header) =>
-      header.includes("Coverage"),
-    );
+    expect(assessmentHeader).toBeGreaterThan(-1);
+    expect(decisionHeader).toBe(assessmentHeader + 1);
     expect(peptideHeader).toBeGreaterThan(-1);
     expect(peptideHeader).toBeLessThan(identityHeader);
-    expect(identityHeader).toBeLessThan(coverageHeader);
+    expect(headers.some((header) => header.includes("Coverage"))).toBe(false);
+    expect(
+      headers.some((header) => header.includes("Candidate evidence")),
+    ).toBe(false);
+    expect(headers.some((header) => header.includes("Report"))).toBe(false);
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select up to 25 filtered comparisons for detailed PDF report",
+      }),
+    ).toBeTruthy();
     expect(headers.some((header) => header.includes("Actions"))).toBe(true);
     expect(headers.some((header) => header.includes("Details"))).toBe(false);
     const actionsHeader = headerElements.find((header) =>
       header.textContent?.includes("Actions"),
     );
-    expect(actionsHeader?.dataset.pinned).toBe("end");
-    expect(actionsHeader?.style.position).toBe("sticky");
-    expect(actionsHeader?.className).toContain("[0.97]");
+    expect(actionsHeader?.dataset.pinned).toBeUndefined();
+    expect(actionsHeader?.style.position).toBe("relative");
+    expect(actionsHeader?.className).not.toContain("[0.97]");
     expect(actionsHeader?.className).not.toContain("backdrop-blur");
     expect(
       headerElements.filter((header) => header.dataset.pinned).length,
-    ).toBe(1);
+    ).toBe(0);
 
     const comparisonRow = screen.getByText("NEW-1").closest("tr");
     expect(comparisonRow).toBeTruthy();
     const cells = Array.from(comparisonRow!.querySelectorAll("td"));
-    expect(cells[3]?.textContent).toContain("1/1");
-    expect(cells[4]?.textContent).toContain("100%");
-    expect(cells[5]?.textContent).toContain("Old");
-    expect(cells[5]?.textContent).toContain("New");
-    expect(cells[6]?.dataset.pinned).toBe("end");
-    expect(cells[6]?.style.position).toBe("sticky");
-    expect(cells[6]?.className).toContain("[0.97]");
+    expect(cells[5]?.textContent).toContain("2 shared");
+    expect(cells[6]?.textContent).toContain("100%");
+    expect(cells[7]?.dataset.pinned).toBeUndefined();
+    expect(cells[7]?.style.position).toBe("relative");
+    expect(cells[7]?.className).not.toContain("[0.97]");
     expect(cells[6]?.className).not.toContain("backdrop-blur");
 
     expect(screen.queryByRole("button", { name: "Full Sequence" })).toBeNull();
@@ -296,12 +573,12 @@ describe("comparison table grouping", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Change Peptide match sort to ascending",
+        name: "Change Shared detected sort to ascending",
       }),
     );
     expect(
       screen.getByRole("button", {
-        name: "Change Peptide match sort to descending",
+        name: "Change Shared detected sort to descending",
       }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reset sorting" })).toBeTruthy();
@@ -320,12 +597,12 @@ describe("comparison table grouping", () => {
     ).toBeNull();
     expect(
       screen.getByRole("button", {
-        name: "Change Peptide match sort to ascending",
+        name: "Change Shared detected sort to ascending",
       }),
     ).toBeTruthy();
   });
 
-  it("shows every column by default and controls visibility from the columns menu", () => {
+  it("hides secondary evidence columns by default and controls visibility", () => {
     const oldProtein = protein("old", "OLD-1", "ABCDE");
     const newProtein = protein("new", "NEW-1", "ABCDE");
 
@@ -342,29 +619,45 @@ describe("comparison table grouping", () => {
       screen
         .getAllByRole("columnheader")
         .map((header) => header.textContent ?? "");
-    expect(headerLabels()).toHaveLength(7);
+    expect(headerLabels()).toHaveLength(8);
 
     fireEvent.click(screen.getByRole("button", { name: "Choose columns" }));
     const identityToggle = screen.getByRole("checkbox", { name: "Identity" });
+    const candidateEvidenceToggle = screen.getByRole("checkbox", {
+      name: "Candidate evidence",
+    });
+    const coverageToggle = screen.getByRole("checkbox", { name: "Coverage" });
     expect(identityToggle.getAttribute("aria-checked")).toBe("true");
+    expect(candidateEvidenceToggle.getAttribute("aria-checked")).toBe("false");
+    expect(coverageToggle.getAttribute("aria-checked")).toBe("false");
 
     fireEvent.click(identityToggle);
     expect(headerLabels().some((header) => header.includes("Identity"))).toBe(
       false,
     );
-    expect(headerLabels()).toHaveLength(6);
+    expect(headerLabels()).toHaveLength(7);
 
     fireEvent.click(identityToggle);
     expect(headerLabels().some((header) => header.includes("Identity"))).toBe(
       true,
     );
-    expect(headerLabels()).toHaveLength(7);
+    expect(headerLabels()).toHaveLength(8);
+
+    fireEvent.click(candidateEvidenceToggle);
+    fireEvent.click(coverageToggle);
+    expect(
+      headerLabels().some((header) => header.includes("Candidate evidence")),
+    ).toBe(true);
+    expect(headerLabels().some((header) => header.includes("Coverage"))).toBe(
+      true,
+    );
+    expect(headerLabels()).toHaveLength(10);
 
     expect(
       screen
         .getByRole("button", { name: "Pin Actions to right" })
         .getAttribute("aria-pressed"),
-    ).toBe("true");
+    ).toBe("false");
     fireEvent.click(
       screen.getByRole("button", { name: "Pin Identity to left" }),
     );
@@ -498,6 +791,50 @@ describe("comparison table grouping", () => {
   });
 });
 
+describe("dashboard summaries", () => {
+  it("headlines peptide-supported candidates and omits sequence-only reporting", () => {
+    const oldProtein = protein("old", "OLD-1", "ABCDE");
+    const rows = [0, 1, 2].map((sharedDetectedCount) => {
+      const row = comparison(
+        `summary-${sharedDetectedCount}`,
+        oldProtein,
+        protein("new", `NEW-${sharedDetectedCount}`, "ABCDE"),
+        "related",
+        100,
+      );
+      return {
+        ...row,
+        peptideMetrics: { ...row.peptideMetrics, sharedDetectedCount },
+      };
+    });
+
+    render(
+      <ProteinDashboard
+        project={project(rows)}
+        onProjectChange={vi.fn()}
+        onExportJson={vi.fn()}
+        onNewProject={vi.fn()}
+        exporting={false}
+        saveState="saved"
+        desktopShell
+      />,
+    );
+
+    const candidateCard = screen
+      .getByText("Candidate pairs")
+      .closest('[data-slot="card"]');
+    expect(candidateCard?.textContent).toContain("Candidate pairs1");
+    expect(candidateCard?.textContent).toContain("3 total comparisons");
+    expect(screen.queryByText("Sequence only")).toBeNull();
+    expect(screen.getByText("Peptide summary")).toBeTruthy();
+    expect(screen.getByText("Reviewed decisions summary")).toBeTruthy();
+    expect(screen.getAllByText("Old total").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("New total").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Old unique").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("New unique").length).toBeGreaterThan(0);
+  });
+});
+
 describe("dual-source comparison detail", () => {
   const oldProtein = protein("old", "OLD-ACCESSION", "ABCDEFGHIJKL", [
     peptide("ABC", 1, 100),
@@ -519,6 +856,7 @@ describe("dual-source comparison detail", () => {
     expect(screen.getByText("Old coverage")).toBeTruthy();
     expect(screen.getByText("New coverage")).toBeTruthy();
     expect(screen.getByText("Shared detected peptides")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Exact Match" })).toBeTruthy();
   });
 
   it("shows separate detection columns and expandable sequence context", () => {

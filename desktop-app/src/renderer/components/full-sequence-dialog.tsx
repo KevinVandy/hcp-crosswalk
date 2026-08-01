@@ -16,7 +16,7 @@ import type {
   NormalizedAlignmentColumn,
 } from "@/lib/comparison-view";
 import { cn } from "@/lib/utils";
-import type { ProteinGroup } from "@/lib/domain";
+import type { BlastHsp, ProteinGroup } from "@/lib/domain";
 
 type SequenceExplorerProps = {
   open: boolean;
@@ -24,6 +24,7 @@ type SequenceExplorerProps = {
   alignment: NormalizedAlignment;
   oldProtein?: ProteinGroup;
   newProtein?: ProteinGroup;
+  hsps?: BlastHsp[];
 };
 
 type Segment = {
@@ -82,6 +83,7 @@ export function FullSequenceDialog({
   alignment,
   oldProtein,
   newProtein,
+  hsps = [],
 }: SequenceExplorerProps) {
   const [zoom, setZoom] = useState(100);
   const [viewport, setViewport] = useState({ left: 0, width: 1 });
@@ -89,6 +91,18 @@ export function FullSequenceDialog({
   const minimapRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
   const alignmentLength = Math.max(1, alignment.columns.length);
+  const viewportColumn = Math.min(
+    alignmentLength - 1,
+    Math.max(0, Math.floor(viewport.left * alignmentLength)),
+  );
+  const oldViewportPosition =
+    alignment.columns
+      .slice(viewportColumn)
+      .find((column) => column.oldPosition != null)?.oldPosition ?? "—";
+  const newViewportPosition =
+    alignment.columns
+      .slice(viewportColumn)
+      .find((column) => column.newPosition != null)?.newPosition ?? "—";
   const residueWidth = Math.max(7, zoom * 0.11);
   const fontSize = Math.max(7, zoom * 0.105);
 
@@ -99,6 +113,37 @@ export function FullSequenceDialog({
   const newPeptideSegments = useMemo(
     () => booleanSegments(alignment.columns, (column) => column.newPeptide),
     [alignment.columns],
+  );
+  const hspSegments = useMemo(
+    () =>
+      hsps
+        .map((hsp) => {
+          const start = alignment.columns.findIndex(
+            (column) =>
+              column.oldPosition === hsp.oldStart ||
+              column.newPosition === hsp.newStart,
+          );
+          let end = -1;
+          for (
+            let index = alignment.columns.length - 1;
+            index >= 0;
+            index -= 1
+          ) {
+            const column = alignment.columns[index];
+            if (
+              column.oldPosition === hsp.oldEnd ||
+              column.newPosition === hsp.newEnd
+            ) {
+              end = index;
+              break;
+            }
+          }
+          return { start, end, selected: hsp.selected, id: hsp.id };
+        })
+        .filter(
+          (segment) => segment.start >= 0 && segment.end >= segment.start,
+        ),
+    [alignment.columns, hsps],
   );
 
   const updateViewport = () => {
@@ -307,7 +352,7 @@ export function FullSequenceDialog({
           >
             <div className="flex">
               <span className="sticky left-0 z-10 w-28 shrink-0 bg-background/95 pr-4 text-right text-muted-foreground backdrop-blur">
-                Old 1
+                Old {oldViewportPosition}
               </span>
               <span className="flex">{renderResidues("old")}</span>
             </div>
@@ -337,7 +382,7 @@ export function FullSequenceDialog({
             </div>
             <div className="flex">
               <span className="sticky left-0 z-10 w-28 shrink-0 bg-background/95 pr-4 text-right text-muted-foreground backdrop-blur">
-                New 1
+                New {newViewportPosition}
               </span>
               <span className="flex">{renderResidues("new")}</span>
             </div>
@@ -367,7 +412,7 @@ export function FullSequenceDialog({
             aria-valuemax={100}
             aria-valuenow={Math.round(viewport.left * 100)}
             tabIndex={0}
-            className="relative h-12 cursor-ew-resize overflow-hidden rounded-lg border bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="relative h-14 cursor-ew-resize overflow-hidden rounded-lg border bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             onPointerDown={(event) => {
               draggingRef.current = true;
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -396,13 +441,31 @@ export function FullSequenceDialog({
               }
             }}
           >
+            {hspSegments.map((segment) => (
+              <span
+                key={segment.id}
+                className={cn(
+                  "absolute top-1 h-1.5 rounded-sm border",
+                  segment.selected
+                    ? "border-primary bg-primary/80"
+                    : "border-muted-foreground/70 bg-transparent",
+                )}
+                style={{
+                  left: `${(segment.start / alignmentLength) * 100}%`,
+                  width: `${Math.max(
+                    0.18,
+                    ((segment.end - segment.start + 1) / alignmentLength) * 100,
+                  )}%`,
+                }}
+              />
+            ))}
             {alignment.runs
               .filter((run) => run.type !== "match")
               .map((run, index) => (
                 <span
                   key={`${run.type}-${index}`}
                   className={cn(
-                    "absolute top-1 h-2 rounded-sm",
+                    "absolute top-3 h-2 rounded-sm",
                     run.type === "substitution" && "bg-rose-500/80",
                     run.type === "only-old" && "bg-violet-500/80",
                     run.type === "only-new" && "bg-sky-500/80",
@@ -419,9 +482,13 @@ export function FullSequenceDialog({
             {renderMinimapSegments(
               oldPeptideSegments,
               "bg-emerald-500/90",
-              "1.25rem",
+              "1.6rem",
             )}
-            {renderMinimapSegments(newPeptideSegments, "bg-sky-500/90", "2rem")}
+            {renderMinimapSegments(
+              newPeptideSegments,
+              "bg-sky-500/90",
+              "2.3rem",
+            )}
             <span
               className="pointer-events-none absolute inset-y-0 rounded border-2 border-foreground/65 bg-foreground/8"
               style={{
@@ -431,6 +498,8 @@ export function FullSequenceDialog({
             />
           </div>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-muted-foreground">
+            <span className="text-primary">━ Selected BLAST HSP</span>
+            <span>▭ Alternate BLAST HSP</span>
             <span className="text-rose-600 dark:text-rose-300">
               ■ Substitution
             </span>

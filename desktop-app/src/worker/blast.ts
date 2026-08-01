@@ -1,22 +1,42 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { diffArrays } from "diff";
+import type {
+  BlastDirection,
+  BlastHsp,
+  CandidateBasis,
+  PairMetrics,
+  ProteinGroup,
+} from "../shared/domain";
+import { blastParameters } from "../shared/domain";
+import { pairKey } from "./candidate-pairs";
+import { aggregateHsps } from "./hsp-chain";
 
-import type { MatchMetrics, ProteinGroup } from "../shared/domain";
+export type BlastPairMatch = {
+  key: string;
+  oldProteinId: string;
+  newProteinId: string;
+  basis: Set<CandidateBasis>;
+  metrics: PairMetrics;
+};
 
-export type MatchMap = Map<string, { targetId: string; metrics: MatchMetrics }>;
+type DirectionalPair = {
+  oldProteinId: string;
+  newProteinId: string;
+  direction: BlastDirection;
+  hsps: BlastHsp[];
+};
 
-type BlastResult = {
+export type BlastSearchResult = {
   engine: {
-    name: "NCBI BLAST+" | "Local heuristic";
+    name: "NCBI BLAST+";
     version?: string;
     message: string;
+    parameters: typeof blastParameters;
   };
-  oldToNew: MatchMap;
-  newToOld: MatchMap;
+  pairs: Map<string, BlastPairMatch>;
 };
 
 function run(
@@ -38,13 +58,20 @@ function run(
     child.stderr
       .setEncoding("utf8")
       .on("data", (chunk: string) => (stderr += chunk));
-    child.on("error", reject);
+    child.on("error", (error) => {
+      reject(
+        new Error(
+          `BLAST+ is required for analysis, but ${command} could not be started: ${error.message}`,
+        ),
+      );
+    });
     child.on("close", (code) => {
       if (code === 0) resolve({ stdout, stderr });
-      else
+      else {
         reject(
           new Error(`${command} exited with code ${code}: ${stderr.trim()}`),
         );
+      }
     });
   });
 }
@@ -63,46 +90,66 @@ function fasta(proteins: ProteinGroup[], prefix: string): string {
   );
 }
 
-function parseBlast(
+const outfmt =
+  "6 qseqid sseqid qlen slen pident ppos length nident positive mismatch gaps gapopen qstart qend sstart send evalue bitscore qseq sseq";
+
+export function parseBlastHsps(
   output: string,
   queries: ProteinGroup[],
   targets: ProteinGroup[],
-): MatchMap {
-  const matches: MatchMap = new Map();
+  direction: BlastDirection,
+): Map<string, DirectionalPair> {
+  const pairs = new Map<string, DirectionalPair>();
+  let hspIndex = 0;
   for (const line of output.trim().split("\n")) {
     if (!line) continue;
     const fields = line.split("\t");
-    const queryIndex = Number(fields[0]?.slice(1));
-    const targetIndex = Number(fields[1]?.slice(1));
-    const query = queries.at(queryIndex);
-    const target = targets.at(targetIndex);
-    if (!query || !target || matches.has(query.id)) continue;
-    matches.set(query.id, {
-      targetId: target.id,
-      metrics: {
-        identity: Number(fields[4]),
-        positiveSimilarity: Number(fields[5]),
-        alignedLength: Number(fields[6]),
-        queryCoverage:
-          ((Math.abs(Number(fields[13]) - Number(fields[12])) + 1) /
-            Number(fields[2])) *
-          100,
-        targetCoverage:
-          ((Math.abs(Number(fields[15]) - Number(fields[14])) + 1) /
-            Number(fields[3])) *
-          100,
-        queryStart: Number(fields[12]),
-        queryEnd: Number(fields[13]),
-        targetStart: Number(fields[14]),
-        targetEnd: Number(fields[15]),
-        eValue: Number(fields[16]),
-        bitScore: Number(fields[17]),
-        queryAligned: fields[18],
-        targetAligned: fields[19],
-      },
-    });
+    const query = queries.at(Number(fields[0]?.slice(1)));
+    const target = targets.at(Number(fields[1]?.slice(1)));
+    if (!query || !target) continue;
+    const oldProtein = direction === "new-to-old" ? target : query;
+    const newProtein = direction === "new-to-old" ? query : target;
+    const key = pairKey(oldProtein.id, newProtein.id);
+    const oldStart = Number(
+      direction === "new-to-old" ? fields[14] : fields[12],
+    );
+    const oldEnd = Number(direction === "new-to-old" ? fields[15] : fields[13]);
+    const newStart = Number(
+      direction === "new-to-old" ? fields[12] : fields[14],
+    );
+    const newEnd = Number(direction === "new-to-old" ? fields[13] : fields[15]);
+    const hsp: BlastHsp = {
+      id: `${direction}:${oldProtein.id}:${newProtein.id}:${hspIndex++}`,
+      direction,
+      oldStart: Math.min(oldStart, oldEnd),
+      oldEnd: Math.max(oldStart, oldEnd),
+      newStart: Math.min(newStart, newEnd),
+      newEnd: Math.max(newStart, newEnd),
+      oldAligned: direction === "new-to-old" ? fields[19] : fields[18],
+      newAligned: direction === "new-to-old" ? fields[18] : fields[19],
+      identity: Number(fields[4]),
+      positiveSimilarity: Number(fields[5]),
+      alignedLength: Number(fields[6]),
+      identicalResidues: Number(fields[7]),
+      positiveResidues: Number(fields[8]),
+      gaps: Number(fields[10]),
+      gapOpenings: Number(fields[11]),
+      eValue: Number(fields[16]),
+      bitScore: Number(fields[17]),
+      selected: false,
+    };
+    const current = pairs.get(key);
+    if (current) current.hsps.push(hsp);
+    else {
+      pairs.set(key, {
+        oldProteinId: oldProtein.id,
+        newProteinId: newProtein.id,
+        direction,
+        hsps: [hsp],
+      });
+    }
   }
-  return matches;
+  return pairs;
 }
 
 async function runDirection(
@@ -110,7 +157,10 @@ async function runDirection(
   label: string,
   queries: ProteinGroup[],
   targets: ProteinGroup[],
-): Promise<MatchMap> {
+  direction: "old-to-new" | "new-to-old",
+) {
+  if (!queries.length || !targets.length)
+    return new Map<string, DirectionalPair>();
   const queryPath = join(directory, `${label}-queries.fasta`);
   const targetPath = join(directory, `${label}-targets.fasta`);
   const databasePath = join(directory, `${label}-database`);
@@ -133,142 +183,187 @@ async function runDirection(
     "-db",
     databasePath,
     "-task",
-    "blastp",
+    blastParameters.task,
     "-matrix",
-    "BLOSUM62",
+    blastParameters.matrix,
+    "-word_size",
+    String(blastParameters.wordSize),
+    "-gapopen",
+    String(blastParameters.gapOpen),
+    "-gapextend",
+    String(blastParameters.gapExtend),
     "-seg",
-    "yes",
+    blastParameters.seg,
     "-comp_based_stats",
-    "2",
+    String(blastParameters.compositionBasedStatistics),
     "-evalue",
-    "10",
+    String(blastParameters.eValue),
     "-max_target_seqs",
-    "1",
-    "-max_hsps",
-    "1",
+    String(blastParameters.maximumTargetSequences),
     "-num_threads",
     String(Math.max(1, Number(process.env.BLAST_THREADS) || 4)),
     "-outfmt",
-    "6 qseqid sseqid qlen slen pident ppos length nident positive mismatch gaps gapopen qstart qend sstart send evalue bitscore qseq sseq",
+    outfmt,
     "-out",
     outputPath,
   ]);
-  const { readFile } = await import("node:fs/promises");
-  return parseBlast(await readFile(outputPath, "utf8"), queries, targets);
+  return parseBlastHsps(
+    await readFile(outputPath, "utf8"),
+    queries,
+    targets,
+    direction,
+  );
 }
 
-function kmers(sequence: string): Set<string> {
-  const result = new Set<string>();
-  for (let index = 0; index <= sequence.length - 3; index += 1) {
-    result.add(sequence.slice(index, index + 3));
-  }
-  return result;
+async function runPairwise(
+  directory: string,
+  index: number,
+  oldProtein: ProteinGroup,
+  newProtein: ProteinGroup,
+) {
+  const oldPath = join(directory, `pair-${index}-old.fasta`);
+  const newPath = join(directory, `pair-${index}-new.fasta`);
+  const outputPath = join(directory, `pair-${index}.tsv`);
+  await Promise.all([
+    writeFile(oldPath, fasta([oldProtein], "q"), "utf8"),
+    writeFile(newPath, fasta([newProtein], "t"), "utf8"),
+  ]);
+  await run(executable("blastp"), [
+    "-query",
+    oldPath,
+    "-subject",
+    newPath,
+    "-task",
+    blastParameters.task,
+    "-matrix",
+    blastParameters.matrix,
+    "-word_size",
+    String(blastParameters.wordSize),
+    "-gapopen",
+    String(blastParameters.gapOpen),
+    "-gapextend",
+    String(blastParameters.gapExtend),
+    "-seg",
+    blastParameters.seg,
+    "-comp_based_stats",
+    String(blastParameters.compositionBasedStatistics),
+    "-evalue",
+    String(blastParameters.eValue),
+    "-outfmt",
+    outfmt,
+    "-out",
+    outputPath,
+  ]);
+  return parseBlastHsps(
+    await readFile(outputPath, "utf8"),
+    [oldProtein],
+    [newProtein],
+    "pairwise",
+  ).get(pairKey(oldProtein.id, newProtein.id));
 }
 
-function approximateMetrics(query: string, target: string): MatchMetrics {
-  const changes = diffArrays([...query], [...target]);
-  let matches = 0;
-  let alignedLength = 0;
-  let queryAligned = "";
-  let targetAligned = "";
-  for (let index = 0; index < changes.length; index += 1) {
-    const change = changes[index];
-    const next = changes.at(index + 1);
-    if (
-      next &&
-      ((change.removed && next.added) || (change.added && next.removed))
-    ) {
-      const removed = (change.removed ? change : next).value.join("");
-      const added = (change.added ? change : next).value.join("");
-      const replacementLength = Math.max(removed.length, added.length);
-      queryAligned += removed.padEnd(replacementLength, "-");
-      targetAligned += added.padEnd(replacementLength, "-");
-      alignedLength += replacementLength;
-      index += 1;
-      continue;
-    }
-    const text = change.value.join("");
-    alignedLength += change.count;
-    if (change.added) {
-      queryAligned += "-".repeat(text.length);
-      targetAligned += text;
-    } else if (change.removed) {
-      queryAligned += text;
-      targetAligned += "-".repeat(text.length);
-    } else {
-      matches += text.length;
-      queryAligned += text;
-      targetAligned += text;
-    }
-  }
-  return {
-    identity: alignedLength ? (matches / alignedLength) * 100 : 0,
-    positiveSimilarity: alignedLength ? (matches / alignedLength) * 100 : 0,
-    queryCoverage: query.length ? (matches / query.length) * 100 : 0,
-    targetCoverage: target.length ? (matches / target.length) * 100 : 0,
-    alignedLength,
-    queryStart: 1,
-    queryEnd: query.length,
-    targetStart: 1,
-    targetEnd: target.length,
-    queryAligned,
-    targetAligned,
-  };
-}
-
-function heuristicDirection(
-  queries: ProteinGroup[],
-  targets: ProteinGroup[],
-): MatchMap {
-  const targetKmers = targets.map((target) => kmers(target.sequence));
-  const index = new Map<string, number[]>();
-  targetKmers.forEach((set, targetIndex) => {
-    for (const kmer of set) {
-      const entries = index.get(kmer);
-      if (entries) entries.push(targetIndex);
-      else index.set(kmer, [targetIndex]);
-    }
-  });
-
-  const results: MatchMap = new Map();
-  for (const query of queries) {
-    const scores = new Map<number, number>();
-    for (const kmer of kmers(query.sequence)) {
-      for (const targetIndex of index.get(kmer) ?? []) {
-        scores.set(targetIndex, (scores.get(targetIndex) ?? 0) + 1);
+async function mapWithConcurrency<T>(
+  values: T[],
+  concurrency: number,
+  operation: (value: T, index: number) => Promise<void>,
+) {
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, values.length) }, async () => {
+      while (cursor < values.length) {
+        const index = cursor++;
+        await operation(values[index], index);
       }
-    }
-    const bestEntry = [...scores.entries()]
-      .sort((a, b) => {
-        if (b[1] !== a[1]) return b[1] - a[1];
-        return (
-          Math.abs(query.length - targets[a[0]].length) -
-          Math.abs(query.length - targets[b[0]].length)
-        );
-      })
-      .at(0);
-    const target = bestEntry ? targets.at(bestEntry[0]) : undefined;
-    if (target) {
-      results.set(query.id, {
-        targetId: target.id,
-        metrics: approximateMetrics(query.sequence, target.sequence),
-      });
-    }
-  }
-  return results;
+    }),
+  );
 }
 
-export async function findBestMatches(
+export async function findCandidateMatches(
   oldProteins: ProteinGroup[],
   newProteins: ProteinGroup[],
-): Promise<BlastResult> {
+  sharedPairs: Map<
+    string,
+    { oldProtein: ProteinGroup; newProtein: ProteinGroup }
+  >,
+): Promise<BlastSearchResult> {
   const directory = await mkdtemp(join(tmpdir(), "hcp-crosswalk-"));
   try {
     const { stdout } = await run(executable("blastp"), ["-version"]);
     const [oldToNew, newToOld] = await Promise.all([
-      runDirection(directory, "old-to-new", oldProteins, newProteins),
-      runDirection(directory, "new-to-old", newProteins, oldProteins),
+      runDirection(
+        directory,
+        "old-to-new",
+        oldProteins,
+        newProteins,
+        "old-to-new",
+      ),
+      runDirection(
+        directory,
+        "new-to-old",
+        newProteins,
+        oldProteins,
+        "new-to-old",
+      ),
     ]);
+    const directional = new Map<string, DirectionalPair[]>();
+    for (const [key, result] of oldToNew) directional.set(key, [result]);
+    for (const [key, result] of newToOld) {
+      const entries = directional.get(key);
+      if (entries) entries.push(result);
+      else directional.set(key, [result]);
+    }
+
+    const missingSharedPairs = [...sharedPairs.entries()].filter(
+      ([key]) => !directional.has(key),
+    );
+    await mapWithConcurrency(
+      missingSharedPairs,
+      4,
+      async ([key, pair], index) => {
+        const result = await runPairwise(
+          directory,
+          index,
+          pair.oldProtein,
+          pair.newProtein,
+        );
+        if (result) directional.set(key, [result]);
+      },
+    );
+
+    const oldById = new Map(
+      oldProteins.map((protein) => [protein.id, protein]),
+    );
+    const newById = new Map(
+      newProteins.map((protein) => [protein.id, protein]),
+    );
+    const pairs = new Map<string, BlastPairMatch>();
+    for (const [key, results] of directional) {
+      const preferred =
+        results.find((result) => result.direction === "old-to-new") ??
+        results.find((result) => result.direction === "new-to-old") ??
+        results[0];
+      const oldProtein = oldById.get(preferred.oldProteinId);
+      const newProtein = newById.get(preferred.newProteinId);
+      if (!oldProtein || !newProtein) continue;
+      const metrics = aggregateHsps(
+        preferred.hsps,
+        oldProtein.length,
+        newProtein.length,
+        preferred.direction,
+      );
+      if (!metrics) continue;
+      const basis = new Set<CandidateBasis>();
+      if (oldToNew.has(key)) basis.add("blast-old-to-new");
+      if (newToOld.has(key)) basis.add("blast-new-to-old");
+      if (sharedPairs.has(key)) basis.add("shared-peptide");
+      pairs.set(key, {
+        key,
+        oldProteinId: oldProtein.id,
+        newProteinId: newProtein.id,
+        basis,
+        metrics,
+      });
+    }
     return {
       engine: {
         name: "NCBI BLAST+",
@@ -277,20 +372,10 @@ export async function findBestMatches(
           ?.replace(/^blastp:\s*/, "")
           .trim(),
         message:
-          "Best hits computed with blastp, BLOSUM62, SEG and composition-based statistics.",
+          "Candidate pairs were searched in both directions with all BLAST HSPs retained; pair metrics use a deterministic non-overlapping HSP chain.",
+        parameters: blastParameters,
       },
-      oldToNew,
-      newToOld,
-    };
-  } catch (error) {
-    return {
-      engine: {
-        name: "Local heuristic",
-        message:
-          `BLAST+ was unavailable, so this run uses a 3-mer candidate search and edit alignment. Install BLAST+ or use Docker for authoritative scores. ${error instanceof Error ? error.message : ""}`.trim(),
-      },
-      oldToNew: heuristicDirection(oldProteins, newProteins),
-      newToOld: heuristicDirection(newProteins, oldProteins),
+      pairs,
     };
   } finally {
     await rm(directory, { recursive: true, force: true });

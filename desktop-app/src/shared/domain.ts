@@ -1,3 +1,5 @@
+import type { LegacyComparisonProject } from "./domain-v1";
+
 export type DatabaseSide = "old" | "new";
 
 export type PeptideEvidence = {
@@ -33,6 +35,7 @@ export type ImportSummary = {
   proteinsAfterFilter: number;
   sequenceGroups: number;
   warnings: string[];
+  fileSha256?: string;
 };
 
 export type ParsedDatabase = {
@@ -44,78 +47,181 @@ export type ParsedDatabase = {
 export type AnalysisSettings = {
   minimumPeptides: number;
   identityThreshold: number;
-  queryCoverageThreshold: number;
-  targetCoverageThreshold: number;
+  oldCoverageThreshold: number;
+  newCoverageThreshold: number;
+  minimumSharedPeptides: number;
+  minimumSharedPercent: number;
   minimumMappablePeptides: number;
   minimumMappablePercent: number;
   requireAllSequenceGates: boolean;
-  requireAllPeptideGates: boolean;
+  requireAllMappableGates: boolean;
   proteotypicOnly: boolean;
 };
 
 export const balancedSettings: AnalysisSettings = {
   minimumPeptides: 3,
-  identityThreshold: 90,
-  queryCoverageThreshold: 80,
-  targetCoverageThreshold: 80,
+  identityThreshold: 50,
+  oldCoverageThreshold: 50,
+  newCoverageThreshold: 50,
+  minimumSharedPeptides: 1,
+  minimumSharedPercent: 50,
   minimumMappablePeptides: 3,
   minimumMappablePercent: 50,
   requireAllSequenceGates: true,
-  requireAllPeptideGates: true,
+  requireAllMappableGates: true,
   proteotypicOnly: false,
 };
 
-export type MatchMetrics = {
+export type BlastParameters = {
+  task: "blastp";
+  matrix: "BLOSUM62";
+  wordSize: 3;
+  gapOpen: 11;
+  gapExtend: 1;
+  seg: "yes";
+  compositionBasedStatistics: 2;
+  eValue: 10;
+  maximumTargetSequences: 5;
+};
+
+export const blastParameters: BlastParameters = {
+  task: "blastp",
+  matrix: "BLOSUM62",
+  wordSize: 3,
+  gapOpen: 11,
+  gapExtend: 1,
+  seg: "yes",
+  compositionBasedStatistics: 2,
+  eValue: 10,
+  maximumTargetSequences: 5,
+};
+
+export type BlastDirection = "old-to-new" | "new-to-old" | "pairwise";
+
+export type BlastHsp = {
+  id: string;
+  direction: BlastDirection;
+  oldStart: number;
+  oldEnd: number;
+  newStart: number;
+  newEnd: number;
+  oldAligned: string;
+  newAligned: string;
   identity: number;
   positiveSimilarity: number;
-  queryCoverage: number;
-  targetCoverage: number;
   alignedLength: number;
-  queryStart?: number;
-  queryEnd?: number;
-  targetStart?: number;
-  targetEnd?: number;
-  bitScore?: number;
-  eValue?: number;
-  queryAligned?: string;
-  targetAligned?: string;
+  identicalResidues: number;
+  positiveResidues: number;
+  gaps: number;
+  gapOpenings: number;
+  eValue: number;
+  bitScore: number;
+  selected: boolean;
+};
+
+export type PairMetrics = {
+  identity: number;
+  positiveSimilarity: number;
+  oldCoverage: number;
+  newCoverage: number;
+  alignedLength: number;
+  bitScore: number;
+  eValue: number;
+  primaryHspId?: string;
+  selectedHspIds: string[];
+  hsps: BlastHsp[];
+  metricDirection: BlastDirection;
+};
+
+export type PeptidePairMetrics = {
+  oldDetectedCount: number;
+  newDetectedCount: number;
+  sharedDetectedCount: number;
+  sharedContainmentPercent: number;
+  sharedSequences: string[];
+  oldMappableCount: number;
+  oldMappablePercent: number;
+  newMappableCount: number;
+  newMappablePercent: number;
+  gateSharedCount: number;
+  gateSharedPercent: number;
+  gateOldMappableCount: number;
+  gateOldMappablePercent: number;
+  gateNewMappableCount: number;
+  gateNewMappablePercent: number;
 };
 
 export type ReviewStatus =
-  "unreviewed" | "equivalent" | "different" | "needs-review";
+  "unreviewed" | "exact-match" | "equivalent" | "unique" | "needs-review";
+
+export const reviewStatusLabels: Record<ReviewStatus, string> = {
+  unreviewed: "Unreviewed",
+  "exact-match": "Exact Match",
+  equivalent: "Equivalent",
+  unique: "Unique",
+  "needs-review": "Needs Review",
+};
+
+export function normalizeReviewStatus(
+  status: ReviewStatus | "different",
+): ReviewStatus {
+  return status === "different" ? "unique" : status;
+}
+
+export type Assessment =
+  "exact" | "likely-equivalent" | "related" | "sequence-related" | "unique";
+
+export type CandidateBasis =
+  "shared-peptide" | "blast-old-to-new" | "blast-new-to-old";
 
 export type ComparisonRow = {
   id: string;
-  sourceSide: DatabaseSide;
-  source: ProteinGroup;
-  target?: ProteinGroup;
-  metrics?: MatchMetrics;
+  oldProtein?: ProteinGroup;
+  newProtein?: ProteinGroup;
+  candidateBasis: CandidateBasis[];
+  metrics?: PairMetrics;
+  peptideMetrics: PeptidePairMetrics;
   exact: boolean;
   sequencePass: boolean;
-  mappablePeptideCount: number;
-  mappablePeptidePercent: number;
-  peptidePass: boolean;
-  classification: "exact" | "likely-equivalent" | "related" | "unique";
+  sharedPeptidePass: boolean;
+  mappablePass: boolean;
+  classification: Assessment;
   reviewStatus: ReviewStatus;
   reviewNote: string;
 };
 
-export type ComparisonCounts = {
-  both: number;
-  oldOnly: number;
-  newOnly: number;
+export type AssessmentCounts = {
+  exact: number;
   likelyEquivalent: number;
   related: number;
+  sequenceRelated: number;
   unique: number;
 };
 
+export type ComparisonCounts = {
+  databasePartition: {
+    both: number;
+    oldOnly: number;
+    newOnly: number;
+  };
+  bestOld: AssessmentCounts;
+  pairs: AssessmentCounts;
+};
+
 export type ComparisonProject = {
-  version: 1;
+  version: 2;
   createdAt: string;
   engine: {
-    name: "NCBI BLAST+" | "Local heuristic";
+    name: "NCBI BLAST+";
     version?: string;
     message: string;
+    parameters: BlastParameters;
+  };
+  provenance: {
+    algorithmVersion: "2.0";
+    appVersion?: string;
+    oldInputSha256?: string;
+    newInputSha256?: string;
   };
   settings: AnalysisSettings;
   oldDatabase: ParsedDatabase;
@@ -124,32 +230,234 @@ export type ComparisonProject = {
   rows: ComparisonRow[];
 };
 
+export type AnyComparisonProject = ComparisonProject | LegacyComparisonProject;
+
 export type StoredComparisonSummary = {
   id: string;
   createdAt: string;
   updatedAt: string;
   oldFileName: string;
   newFileName: string;
-  engineName: ComparisonProject["engine"]["name"];
-  counts: ComparisonCounts;
+  engineName: string;
+  projectVersion: 1 | 2;
+  legacy: boolean;
+  counts: ComparisonCounts | LegacyComparisonProject["counts"];
 };
 
-export function deriveCounts(rows: ComparisonRow[]): ComparisonCounts {
-  const oldOnly = rows.filter(
-    (row) => row.sourceSide === "old" && !row.exact,
-  ).length;
-  const newOnly = rows.filter(
-    (row) => row.sourceSide === "new" && !row.exact,
-  ).length;
+const emptyAssessmentCounts = (): AssessmentCounts => ({
+  exact: 0,
+  likelyEquivalent: 0,
+  related: 0,
+  sequenceRelated: 0,
+  unique: 0,
+});
+
+export function assessmentRank(assessment: Assessment): number {
   return {
-    both: rows.filter((row) => row.exact).length,
-    oldOnly,
-    newOnly,
-    likelyEquivalent: rows.filter(
-      (row) => row.classification === "likely-equivalent",
-    ).length,
-    related: rows.filter((row) => row.classification === "related").length,
-    unique: rows.filter((row) => row.classification === "unique").length,
+    exact: 0,
+    "likely-equivalent": 1,
+    related: 2,
+    "sequence-related": 3,
+    unique: 4,
+  }[assessment];
+}
+
+export function compareCandidateRows(
+  left: ComparisonRow,
+  right: ComparisonRow,
+): number {
+  const assessmentDifference =
+    assessmentRank(left.classification) - assessmentRank(right.classification);
+  if (assessmentDifference) return assessmentDifference;
+  const sharedDifference =
+    right.peptideMetrics.sharedDetectedCount -
+    left.peptideMetrics.sharedDetectedCount;
+  if (sharedDifference) return sharedDifference;
+  const containmentDifference =
+    right.peptideMetrics.sharedContainmentPercent -
+    left.peptideMetrics.sharedContainmentPercent;
+  if (containmentDifference) return containmentDifference;
+  const mappableDifference =
+    Math.max(
+      right.peptideMetrics.oldMappablePercent,
+      right.peptideMetrics.newMappablePercent,
+    ) -
+    Math.max(
+      left.peptideMetrics.oldMappablePercent,
+      left.peptideMetrics.newMappablePercent,
+    );
+  if (mappableDifference) return mappableDifference;
+  const bitScoreDifference =
+    (right.metrics?.bitScore ?? 0) - (left.metrics?.bitScore ?? 0);
+  if (bitScoreDifference) return bitScoreDifference;
+  const identityDifference =
+    (right.metrics?.identity ?? 0) - (left.metrics?.identity ?? 0);
+  return identityDifference || left.id.localeCompare(right.id);
+}
+
+function incrementAssessment(counts: AssessmentCounts, assessment: Assessment) {
+  if (assessment === "likely-equivalent") counts.likelyEquivalent += 1;
+  else if (assessment === "sequence-related") counts.sequenceRelated += 1;
+  else counts[assessment] += 1;
+}
+
+export function deriveCounts(
+  rows: ComparisonRow[],
+  oldDatabase?: ParsedDatabase,
+  newDatabase?: ParsedDatabase,
+): ComparisonCounts {
+  const pairs = emptyAssessmentCounts();
+  for (const row of rows) incrementAssessment(pairs, row.classification);
+
+  const byOld = new Map<string, ComparisonRow[]>();
+  for (const row of rows) {
+    if (!row.oldProtein) continue;
+    const key = row.oldProtein.id;
+    const entries = byOld.get(key);
+    if (entries) entries.push(row);
+    else byOld.set(key, [row]);
+  }
+  const bestOld = emptyAssessmentCounts();
+  for (const entries of byOld.values()) {
+    const best = [...entries].sort(compareCandidateRows)[0];
+    if (best) incrementAssessment(bestOld, best.classification);
+  }
+
+  const exactRows = rows.filter((row) => row.exact);
+  const both = exactRows.length;
+  return {
+    databasePartition: {
+      both,
+      oldOnly: oldDatabase
+        ? Math.max(0, oldDatabase.proteins.length - both)
+        : 0,
+      newOnly: newDatabase
+        ? Math.max(0, newDatabase.proteins.length - both)
+        : 0,
+    },
+    bestOld,
+    pairs,
+  };
+}
+
+function uniqueSequences(peptides: PeptideEvidence[]) {
+  return new Set(peptides.map((peptide) => peptide.sequence));
+}
+
+export function hasExactMatchReviewEvidence(row: ComparisonRow) {
+  if (
+    !row.exact ||
+    !row.oldProtein ||
+    !row.newProtein ||
+    row.oldProtein.sequence !== row.newProtein.sequence
+  ) {
+    return false;
+  }
+
+  const oldPeptides = uniqueSequences(row.oldProtein.peptides);
+  const newPeptides = uniqueSequences(row.newProtein.peptides);
+  return (
+    oldPeptides.size === newPeptides.size &&
+    [...oldPeptides].every((sequence) => newPeptides.has(sequence))
+  );
+}
+
+export function hasEquivalentReviewEvidence(row: ComparisonRow) {
+  return Boolean(
+    row.oldProtein &&
+    row.newProtein &&
+    row.oldProtein.sequence !== row.newProtein.sequence &&
+    row.peptideMetrics.sharedDetectedCount > 5 &&
+    row.peptideMetrics.sharedContainmentPercent === 100,
+  );
+}
+
+export function applyAutomaticReviewStatus(row: ComparisonRow): ComparisonRow {
+  const reviewStatus = normalizeReviewStatus(
+    row.reviewStatus as ReviewStatus | "different",
+  );
+  const normalizedRow =
+    reviewStatus === row.reviewStatus ? row : { ...row, reviewStatus };
+  if (normalizedRow.reviewStatus !== "unreviewed") return normalizedRow;
+  if (hasExactMatchReviewEvidence(normalizedRow)) {
+    return { ...normalizedRow, reviewStatus: "exact-match" };
+  }
+  if (hasEquivalentReviewEvidence(normalizedRow)) {
+    return { ...normalizedRow, reviewStatus: "equivalent" };
+  }
+  return normalizedRow;
+}
+
+function consideredSequences(protein: ProteinGroup, proteotypicOnly: boolean) {
+  return uniqueSequences(
+    proteotypicOnly
+      ? protein.peptides.filter((peptide) => peptide.proteotypic)
+      : protein.peptides,
+  );
+}
+
+function percent(numerator: number, denominator: number) {
+  return denominator ? (numerator / denominator) * 100 : 0;
+}
+
+export function buildPeptidePairMetrics(
+  oldProtein: ProteinGroup | undefined,
+  newProtein: ProteinGroup | undefined,
+  proteotypicOnly = false,
+): PeptidePairMetrics {
+  const oldAll = oldProtein
+    ? uniqueSequences(oldProtein.peptides)
+    : new Set<string>();
+  const newAll = newProtein
+    ? uniqueSequences(newProtein.peptides)
+    : new Set<string>();
+  const sharedSequences = [...oldAll]
+    .filter((sequence) => newAll.has(sequence))
+    .sort();
+  const oldGate = oldProtein
+    ? consideredSequences(oldProtein, proteotypicOnly)
+    : new Set<string>();
+  const newGate = newProtein
+    ? consideredSequences(newProtein, proteotypicOnly)
+    : new Set<string>();
+  const gateShared = [...oldGate].filter((sequence) => newGate.has(sequence));
+  const oldMappable =
+    oldProtein && newProtein
+      ? [...oldAll].filter((sequence) => newProtein.sequence.includes(sequence))
+      : [];
+  const newMappable =
+    oldProtein && newProtein
+      ? [...newAll].filter((sequence) => oldProtein.sequence.includes(sequence))
+      : [];
+  const gateOldMappable = newProtein
+    ? [...oldGate].filter((sequence) => newProtein.sequence.includes(sequence))
+    : [];
+  const gateNewMappable = oldProtein
+    ? [...newGate].filter((sequence) => oldProtein.sequence.includes(sequence))
+    : [];
+
+  return {
+    oldDetectedCount: oldAll.size,
+    newDetectedCount: newAll.size,
+    sharedDetectedCount: sharedSequences.length,
+    sharedContainmentPercent: percent(
+      sharedSequences.length,
+      Math.min(oldAll.size, newAll.size),
+    ),
+    sharedSequences,
+    oldMappableCount: oldMappable.length,
+    oldMappablePercent: percent(oldMappable.length, oldAll.size),
+    newMappableCount: newMappable.length,
+    newMappablePercent: percent(newMappable.length, newAll.size),
+    gateSharedCount: gateShared.length,
+    gateSharedPercent: percent(
+      gateShared.length,
+      Math.min(oldGate.size, newGate.size),
+    ),
+    gateOldMappableCount: gateOldMappable.length,
+    gateOldMappablePercent: percent(gateOldMappable.length, oldGate.size),
+    gateNewMappableCount: gateNewMappable.length,
+    gateNewMappablePercent: percent(gateNewMappable.length, newGate.size),
   };
 }
 
@@ -157,43 +465,61 @@ export function applyThresholds(
   row: ComparisonRow,
   settings: AnalysisSettings,
 ): ComparisonRow {
+  row = applyAutomaticReviewStatus(row);
   if (row.exact) {
     return {
       ...row,
       sequencePass: true,
-      peptidePass: true,
+      sharedPeptidePass: true,
+      mappablePass: true,
       classification: "exact",
     };
   }
 
-  const metricGates = row.metrics
+  const sequenceGates = row.metrics
     ? [
         row.metrics.identity >= settings.identityThreshold,
-        row.metrics.queryCoverage >= settings.queryCoverageThreshold,
-        row.metrics.targetCoverage >= settings.targetCoverageThreshold,
+        row.metrics.oldCoverage >= settings.oldCoverageThreshold,
+        row.metrics.newCoverage >= settings.newCoverageThreshold,
       ]
     : [false];
-  const peptideGates = [
-    row.mappablePeptideCount >= settings.minimumMappablePeptides,
-    row.mappablePeptidePercent >= settings.minimumMappablePercent,
-  ];
   const sequencePass = settings.requireAllSequenceGates
-    ? metricGates.every(Boolean)
-    : metricGates.some(Boolean);
-  const peptidePass = settings.requireAllPeptideGates
-    ? peptideGates.every(Boolean)
-    : peptideGates.some(Boolean);
+    ? sequenceGates.every(Boolean)
+    : sequenceGates.some(Boolean);
+  const sharedPeptidePass =
+    row.peptideMetrics.gateSharedCount >= settings.minimumSharedPeptides &&
+    row.peptideMetrics.gateSharedPercent >= settings.minimumSharedPercent;
+  const oldMappableGates = [
+    row.peptideMetrics.gateOldMappableCount >= settings.minimumMappablePeptides,
+    row.peptideMetrics.gateOldMappablePercent >=
+      settings.minimumMappablePercent,
+  ];
+  const newMappableGates = [
+    row.peptideMetrics.gateNewMappableCount >= settings.minimumMappablePeptides,
+    row.peptideMetrics.gateNewMappablePercent >=
+      settings.minimumMappablePercent,
+  ];
+  const passesDirectionalMappable = (gates: boolean[]) =>
+    settings.requireAllMappableGates
+      ? gates.every(Boolean)
+      : gates.some(Boolean);
+  const mappablePass =
+    passesDirectionalMappable(oldMappableGates) ||
+    passesDirectionalMappable(newMappableGates);
 
   return {
     ...row,
     sequencePass,
-    peptidePass,
+    sharedPeptidePass,
+    mappablePass,
     classification:
-      sequencePass && peptidePass
+      sequencePass && sharedPeptidePass
         ? "likely-equivalent"
-        : sequencePass || peptidePass
+        : row.peptideMetrics.gateSharedCount >= 1
           ? "related"
-          : "unique",
+          : sequencePass || mappablePass
+            ? "sequence-related"
+            : "unique",
   };
 }
 
@@ -201,25 +527,29 @@ export function applyProjectSettings(
   project: ComparisonProject,
   settings: AnalysisSettings,
 ): ComparisonProject {
-  const rows = project.rows.map((original) => {
-    const considered = settings.proteotypicOnly
-      ? original.source.peptides.filter((peptide) => peptide.proteotypic)
-      : original.source.peptides;
-    const count = original.target
-      ? considered.filter((peptide) =>
-          original.target!.sequence.includes(peptide.sequence),
-        ).length
-      : 0;
-    return applyThresholds(
+  const rows = project.rows.map((original) =>
+    applyThresholds(
       {
         ...original,
-        mappablePeptideCount: count,
-        mappablePeptidePercent: considered.length
-          ? (count / considered.length) * 100
-          : 0,
+        peptideMetrics: buildPeptidePairMetrics(
+          original.oldProtein,
+          original.newProtein,
+          settings.proteotypicOnly,
+        ),
       },
       settings,
-    );
-  });
-  return { ...project, settings, rows, counts: deriveCounts(rows) };
+    ),
+  );
+  return {
+    ...project,
+    settings,
+    rows,
+    counts: deriveCounts(rows, project.oldDatabase, project.newDatabase),
+  };
+}
+
+export function isLegacyProject(
+  project: AnyComparisonProject,
+): project is LegacyComparisonProject {
+  return project.version === 1;
 }

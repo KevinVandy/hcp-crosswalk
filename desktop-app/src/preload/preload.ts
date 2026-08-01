@@ -22,10 +22,30 @@ const api: DesktopApi = {
   saveComparison: (comparisonId, project) =>
     ipcRenderer.invoke(ipcChannels.saveComparison, { comparisonId, project }),
   importProject: () => ipcRenderer.invoke(ipcChannels.importProject),
+  reanalyzeLegacyProject: (project, settings) =>
+    ipcRenderer.invoke(ipcChannels.reanalyzeLegacyProject, {
+      project,
+      settings,
+    }),
   exportProjectJson: (project) =>
     ipcRenderer.invoke(ipcChannels.exportProjectJson, project),
-  exportProjectWorkbook: (project) =>
-    ipcRenderer.invoke(ipcChannels.exportProjectWorkbook, project),
+  exportProjectWorkbook: (project, comparisonIds) =>
+    ipcRenderer.invoke(ipcChannels.exportProjectWorkbook, {
+      project,
+      comparisonIds,
+    }),
+  exportProjectCsv: (project, comparisonIds) =>
+    ipcRenderer.invoke(ipcChannels.exportProjectCsv, {
+      project,
+      comparisonIds,
+    }),
+  exportProjectPdf: (project, request) =>
+    ipcRenderer.invoke(ipcChannels.exportProjectPdf, { project, request }),
+  exportPairFasta: (project, comparisonId) =>
+    ipcRenderer.invoke(ipcChannels.exportPairFasta, {
+      project,
+      comparisonId,
+    }),
   diagnostics: () => ipcRenderer.invoke(ipcChannels.diagnostics),
   revealDataDirectory: () =>
     ipcRenderer.invoke(ipcChannels.revealDataDirectory),

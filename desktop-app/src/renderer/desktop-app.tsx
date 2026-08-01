@@ -6,7 +6,6 @@ import {
   Clock3,
   Cpu,
   Database,
-  FileDown,
   FileJson,
   FileSpreadsheet,
   FolderOpen,
@@ -45,15 +44,18 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { adaptLegacyProject } from "@/lib/legacy-project";
 import { balancedSettings } from "@shared/domain";
 import type {
   AnalysisSettings,
   ComparisonProject,
   StoredComparisonSummary,
 } from "@shared/domain";
+import type { LegacyComparisonProject } from "@shared/domain-v1";
 import type {
   AnalysisProgress,
   DesktopDiagnostics,
+  TableExportFormat,
   WorkbookSelection,
 } from "@shared/ipc";
 
@@ -314,33 +316,57 @@ function NewComparisonWorkspace({
             detail="Minimum identity for equivalence"
             value={settings.identityThreshold}
             suffix="%"
-            min={50}
+            min={5}
             max={100}
             onChange={(identityThreshold) =>
               setSettings({ ...settings, identityThreshold })
             }
           />
           <SettingSlider
-            label="Query coverage"
-            tooltip="“Query” is the source protein currently being evaluated. This requires the alignment to span at least this fraction of the source, preventing a short shared region from looking like a whole-protein match."
-            detail="Minimum aligned source coverage"
-            value={settings.queryCoverageThreshold}
+            label="Old coverage"
+            tooltip="Requires the selected BLAST HSP chain to cover this fraction of the complete Old reference protein. It prevents one short shared region from looking like a full crosswalk."
+            detail="Minimum aligned Old coverage"
+            value={settings.oldCoverageThreshold}
             suffix="%"
             min={0}
             max={100}
-            onChange={(queryCoverageThreshold) =>
-              setSettings({ ...settings, queryCoverageThreshold })
+            onChange={(oldCoverageThreshold) =>
+              setSettings({ ...settings, oldCoverageThreshold })
             }
           />
           <SettingSlider
-            label="Mappable peptides"
-            tooltip="The minimum number of source peptides observed by MS that must also occur exactly in the best-match protein. This connects the sequence crosswalk to evidence that was actually detected in the sample."
-            detail="Minimum observed peptide overlap"
-            value={settings.minimumMappablePeptides}
+            label="Shared detected peptides"
+            tooltip="Requires this many distinct unmodified peptide sequences to have observed MS evidence for both the Old and New records. This is stricter than merely finding a peptide sequence in the opposite protein."
+            detail="Minimum experimental peptide intersection"
+            value={settings.minimumSharedPeptides}
+            min={1}
+            max={15}
+            onChange={(minimumSharedPeptides) =>
+              setSettings({ ...settings, minimumSharedPeptides })
+            }
+          />
+          <SettingSlider
+            label="New coverage"
+            tooltip="Requires the selected BLAST HSP chain to cover this fraction of the complete New candidate. It works with Old coverage to prevent fragments and extensions from being mistaken for full-length counterparts."
+            detail="Minimum aligned New coverage"
+            value={settings.newCoverageThreshold}
+            suffix="%"
             min={0}
-            max={10}
-            onChange={(minimumMappablePeptides) =>
-              setSettings({ ...settings, minimumMappablePeptides })
+            max={100}
+            onChange={(newCoverageThreshold) =>
+              setSettings({ ...settings, newCoverageThreshold })
+            }
+          />
+          <SettingSlider
+            label="Shared containment"
+            tooltip="Divides the shared detected-peptide count by the smaller of the Old and New detected-peptide sets. This asks how completely the smaller experimental evidence set is explained by the same candidate pair."
+            detail="Minimum shared fraction of smaller evidence set"
+            value={settings.minimumSharedPercent}
+            suffix="%"
+            min={0}
+            max={100}
+            onChange={(minimumSharedPercent) =>
+              setSettings({ ...settings, minimumSharedPercent })
             }
           />
         </CardContent>
@@ -376,15 +402,15 @@ function NewComparisonWorkspace({
           ) : (
             <>
               <CircleAlert className="size-4 text-amber-600" />
-              <span>
-                BLAST+ unavailable; exploratory alignment will be used
-              </span>
+              <span>BLAST+ unavailable; analysis cannot run in this build</span>
             </>
           )}
         </div>
         <Button
           size="lg"
-          disabled={!oldFile || !newFile || running}
+          disabled={
+            !oldFile || !newFile || running || !diagnostics?.blast.available
+          }
           onClick={() => void run()}
         >
           {running ? <LoaderCircle className="animate-spin" /> : <ArrowRight />}
@@ -400,6 +426,7 @@ export function DesktopApp() {
   const [diagnostics, setDiagnostics] = useState<DesktopDiagnostics>();
   const [activeId, setActiveId] = useState<string>();
   const [project, setProject] = useState<ComparisonProject>();
+  const [legacyProject, setLegacyProject] = useState<LegacyComparisonProject>();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>();
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">(
@@ -420,7 +447,13 @@ export function DesktopApp() {
     setLoadError(undefined);
     try {
       const loaded = await window.hcpCrosswalk.loadComparison(comparisonId);
-      setProject(loaded);
+      if (loaded.version === 1) {
+        setLegacyProject(loaded);
+        setProject(adaptLegacyProject(loaded));
+      } else {
+        setLegacyProject(undefined);
+        setProject(loaded);
+      }
       setActiveId(comparisonId);
       window.location.hash = `/comparisons/${comparisonId}`;
       setSaveState("saved");
@@ -435,6 +468,7 @@ export function DesktopApp() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     setActiveId(undefined);
     setProject(undefined);
+    setLegacyProject(undefined);
     setLoadError(undefined);
     window.location.hash = "/new";
   }, []);
@@ -452,7 +486,7 @@ export function DesktopApp() {
   }, [newComparison, openComparison, refreshSummaries]);
 
   const handleProjectChange = (nextProject: ComparisonProject) => {
-    if (!activeId) return;
+    if (!activeId || legacyProject) return;
     setProject(nextProject);
     setSaveState("saving");
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -482,20 +516,90 @@ export function DesktopApp() {
 
   const exportJson = async () => {
     if (!project) return;
-    const result = await window.hcpCrosswalk.exportProjectJson(project);
+    const result = await window.hcpCrosswalk.exportProjectJson(
+      legacyProject ?? project,
+    );
     if (!result.canceled) toast.success("Project JSON exported");
   };
 
-  const exportXlsx = async () => {
-    if (!project) return;
+  const exportTable = async (
+    format: TableExportFormat,
+    scope: { filteredIds: string[]; selectedIds: string[] },
+  ) => {
+    if (!project || legacyProject) return;
     setExporting(true);
     try {
-      const result = await window.hcpCrosswalk.exportProjectWorkbook(project);
-      if (!result.canceled) toast.success("Workbook exported");
+      if (
+        (format === "csv" &&
+          typeof window.hcpCrosswalk.exportProjectCsv !== "function") ||
+        (format === "pdf" &&
+          typeof window.hcpCrosswalk.exportProjectPdf !== "function")
+      ) {
+        throw new Error(
+          "The Electron window is using an older export bridge. Fully quit and restart HCP Crosswalk, then try the export again.",
+        );
+      }
+      const result =
+        format === "xlsx"
+          ? await window.hcpCrosswalk.exportProjectWorkbook(
+              project,
+              scope.filteredIds,
+            )
+          : format === "csv"
+            ? await window.hcpCrosswalk.exportProjectCsv(
+                project,
+                scope.filteredIds,
+              )
+            : await window.hcpCrosswalk.exportProjectPdf(project, {
+                mode: scope.selectedIds.length
+                  ? "selected-details"
+                  : "filtered-summary",
+                comparisonIds: scope.selectedIds.length
+                  ? scope.selectedIds
+                  : scope.filteredIds,
+              });
+      if (!result.canceled)
+        toast.success(`${format.toUpperCase()} export complete`);
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : "Export failed");
+      toast.error(
+        caught instanceof Error ? caught.message : "Table export failed",
+      );
     } finally {
       setExporting(false);
+    }
+  };
+
+  const exportPairFasta = async (comparisonId: string) => {
+    if (!project || legacyProject) return;
+    try {
+      const result = await window.hcpCrosswalk.exportPairFasta(
+        project,
+        comparisonId,
+      );
+      if (!result.canceled) toast.success("Pair FASTA exported");
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error ? caught.message : "FASTA export failed",
+      );
+    }
+  };
+
+  const reanalyzeLegacy = async () => {
+    if (!legacyProject) return;
+    setLoading(true);
+    try {
+      const result = await window.hcpCrosswalk.reanalyzeLegacyProject(
+        legacyProject,
+        project?.settings ?? balancedSettings,
+      );
+      await refreshSummaries();
+      await openComparison(result.comparisonId);
+      toast.success("Version-2 comparison created");
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error ? caught.message : "Reanalysis failed",
+      );
+      setLoading(false);
     }
   };
 
@@ -549,7 +653,11 @@ export function DesktopApp() {
                 </span>
                 <span className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
                   <Clock3 className="size-3" /> {formatDate(summary.updatedAt)}{" "}
-                  · {summary.counts.both} exact
+                  ·{" "}
+                  {"databasePartition" in summary.counts
+                    ? summary.counts.databasePartition.both
+                    : summary.counts.both}{" "}
+                  exact
                 </span>
               </button>
             ))}
@@ -655,18 +763,6 @@ export function DesktopApp() {
                 >
                   <FileJson /> JSON
                 </Button>
-                <Button
-                  size="sm"
-                  disabled={exporting}
-                  onClick={() => void exportXlsx()}
-                >
-                  {exporting ? (
-                    <LoaderCircle className="animate-spin" />
-                  ) : (
-                    <FileDown />
-                  )}{" "}
-                  Export
-                </Button>
                 <Separator orientation="vertical" className="mx-1 h-5" />
               </>
             )}
@@ -697,12 +793,15 @@ export function DesktopApp() {
             <ProteinDashboard
               project={project}
               onProjectChange={handleProjectChange}
-              onExportXlsx={() => void exportXlsx()}
               onExportJson={() => void exportJson()}
               onNewProject={newComparison}
               exporting={exporting}
               saveState={saveState}
               desktopShell
+              legacyReadOnly={Boolean(legacyProject)}
+              onReanalyzeLegacy={() => void reanalyzeLegacy()}
+              onExportTable={(format, scope) => void exportTable(format, scope)}
+              onExportPairFasta={(id) => void exportPairFasta(id)}
             />
           ) : (
             <NewComparisonWorkspace
@@ -722,7 +821,7 @@ export function DesktopApp() {
           <span className="flex items-center gap-3">
             <span className="flex items-center gap-1">
               <Cpu className="size-3" />{" "}
-              {diagnostics?.blast.available ? "BLAST+ ready" : "Heuristic mode"}
+              {diagnostics?.blast.available ? "BLAST+ ready" : "BLAST+ missing"}
             </span>
             <span>v{diagnostics?.appVersion ?? "0.1.0"}</span>
           </span>

@@ -18,7 +18,7 @@ From this directory, `pnpm dev` and `pnpm dev:desktop` are equivalent. From the 
 
 The app opens a native desktop window. Excel workbooks are selected through native dialogs, analysis runs in a worker thread, and saved comparisons live under Electron's per-user application-data directory. Use **Show local data** in the sidebar to reveal that directory.
 
-If BLAST+ has not been installed, the app remains usable with the exploratory local heuristic and makes that status visible in the UI.
+BLAST+ is required for new analyses. The app does not silently substitute a different similarity algorithm when BLAST is unavailable; diagnostics explain how to install or configure the binary instead.
 
 ## Verification and packaging
 
@@ -41,3 +41,11 @@ pnpm make
 - `resources/blast`: platform-specific BLAST+ runtime resources
 
 Comparisons are stored as atomic, file-per-comparison JSON records, with small metadata sidecars for the recent-comparisons list. This keeps the pilot inspectable and avoids renderer storage limits without prematurely adding a database.
+
+## Version-2 comparison method
+
+Exact full-sequence groups are removed before approximate candidate discovery. The remaining proteins are searched with BLASTP in both directions using explicit BLOSUM62, word-size, gap, SEG, composition-statistics, E-value, and top-five-target parameters. Every HSP is retained; aggregate identity and Old/New coverage use a deterministic monotonic, non-overlapping HSP chain instead of a single top HSP.
+
+Candidate pairs are the canonical union of top-five BLAST candidates in either direction and every pair supported by a peptide sequence detected in both searches. Assessments distinguish Exact, Likely equivalent, Related, Sequence-related only, and Potentially unique. Shared detected peptides are experimental evidence; exact peptide occurrence in the opposite protein is retained separately as in-silico mapping support.
+
+The Refined sequence view is display-only. It combines selected BLAST HSPs and unambiguous shared-peptide anchors with a bounded deterministic affine-gap alignment between anchors; it never changes BLAST metrics or assessment gates. Version-1 projects open read-only and can be explicitly reanalyzed into a separate version-2 project.

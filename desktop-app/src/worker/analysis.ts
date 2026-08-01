@@ -1,76 +1,88 @@
 import type {
   AnalysisSettings,
+  BlastHsp,
   ComparisonProject,
   ComparisonRow,
-  DatabaseSide,
   ParsedDatabase,
   ProteinGroup,
 } from "../shared/domain";
-import { applyThresholds, deriveCounts } from "../shared/domain";
-import { findBestMatches } from "./blast";
-import type { MatchMap } from "./blast";
+import {
+  applyThresholds,
+  blastParameters,
+  buildPeptidePairMetrics,
+  deriveCounts,
+} from "../shared/domain";
+import { buildSharedPeptidePairs, pairKey } from "./candidate-pairs";
+import { findCandidateMatches } from "./blast";
 
-function mappableEvidence(
-  source: ProteinGroup,
-  target: ProteinGroup | undefined,
-  proteotypicOnly: boolean,
-) {
-  const considered = proteotypicOnly
-    ? source.peptides.filter((peptide) => peptide.proteotypic)
-    : source.peptides;
-  const mappable = target
-    ? considered.filter((peptide) => target.sequence.includes(peptide.sequence))
-        .length
-    : 0;
+function exactMetrics(oldProtein: ProteinGroup, newProtein: ProteinGroup) {
+  const hsp: BlastHsp = {
+    id: `exact:${oldProtein.id}:${newProtein.id}`,
+    direction: "pairwise",
+    oldStart: 1,
+    oldEnd: oldProtein.length,
+    newStart: 1,
+    newEnd: newProtein.length,
+    oldAligned: oldProtein.sequence,
+    newAligned: newProtein.sequence,
+    identity: 100,
+    positiveSimilarity: 100,
+    alignedLength: oldProtein.length,
+    identicalResidues: oldProtein.length,
+    positiveResidues: oldProtein.length,
+    gaps: 0,
+    gapOpenings: 0,
+    eValue: 0,
+    bitScore: 0,
+    selected: true,
+  };
   return {
-    count: mappable,
-    percent: considered.length ? (mappable / considered.length) * 100 : 0,
+    identity: 100,
+    positiveSimilarity: 100,
+    oldCoverage: 100,
+    newCoverage: 100,
+    alignedLength: oldProtein.length,
+    bitScore: 0,
+    eValue: 0,
+    primaryHspId: hsp.id,
+    selectedHspIds: [hsp.id],
+    hsps: [hsp],
+    metricDirection: "pairwise" as const,
   };
 }
 
-function unmatchedRows(
-  side: DatabaseSide,
-  proteins: ProteinGroup[],
-  targetById: Map<string, ProteinGroup>,
-  matches: MatchMap,
-  exactSequences: Set<string>,
+function createRow(
+  oldProtein: ProteinGroup | undefined,
+  newProtein: ProteinGroup | undefined,
   settings: AnalysisSettings,
-): ComparisonRow[] {
-  return proteins
-    .filter((protein) => !exactSequences.has(protein.sequence))
-    .map((source) => {
-      const match = matches.get(source.id);
-      const target = match ? targetById.get(match.targetId) : undefined;
-      const evidence = mappableEvidence(
-        source,
-        target,
+  input: Pick<ComparisonRow, "id" | "candidateBasis" | "metrics" | "exact">,
+) {
+  return applyThresholds(
+    {
+      ...input,
+      oldProtein,
+      newProtein,
+      peptideMetrics: buildPeptidePairMetrics(
+        oldProtein,
+        newProtein,
         settings.proteotypicOnly,
-      );
-      return applyThresholds(
-        {
-          id: `${side}:${source.id}`,
-          sourceSide: side,
-          source,
-          target,
-          metrics: match?.metrics,
-          exact: false,
-          sequencePass: false,
-          mappablePeptideCount: evidence.count,
-          mappablePeptidePercent: evidence.percent,
-          peptidePass: false,
-          classification: "unique",
-          reviewStatus: "unreviewed",
-          reviewNote: "",
-        },
-        settings,
-      );
-    });
+      ),
+      sequencePass: false,
+      sharedPeptidePass: false,
+      mappablePass: false,
+      classification: input.exact ? "exact" : "unique",
+      reviewStatus: "unreviewed",
+      reviewNote: "",
+    },
+    settings,
+  );
 }
 
 export async function compareDatabases(
   oldDatabase: ParsedDatabase,
   newDatabase: ParsedDatabase,
   settings: AnalysisSettings,
+  appVersion?: string,
 ): Promise<ComparisonProject> {
   const oldBySequence = new Map(
     oldDatabase.proteins.map((protein) => [protein.sequence, protein]),
@@ -83,69 +95,110 @@ export async function compareDatabases(
       .filter((protein) => newBySequence.has(protein.sequence))
       .map((protein) => protein.sequence),
   );
-  const matches = await findBestMatches(
-    oldDatabase.proteins,
-    newDatabase.proteins,
+  const remainingOld = oldDatabase.proteins.filter(
+    (protein) => !exactSequences.has(protein.sequence),
   );
-  const exactRows: ComparisonRow[] = [...exactSequences].map((sequence) => {
-    const source = oldBySequence.get(sequence)!;
-    const target = newBySequence.get(sequence)!;
-    const evidence = mappableEvidence(source, target, settings.proteotypicOnly);
-    return {
-      id: `exact:${source.id}`,
-      sourceSide: "old",
-      source,
-      target,
-      metrics: {
-        identity: 100,
-        positiveSimilarity: 100,
-        queryCoverage: 100,
-        targetCoverage: 100,
-        alignedLength: source.length,
-        queryStart: 1,
-        queryEnd: source.length,
-        targetStart: 1,
-        targetEnd: target.length,
-        queryAligned: source.sequence,
-        targetAligned: target.sequence,
-      },
+  const remainingNew = newDatabase.proteins.filter(
+    (protein) => !exactSequences.has(protein.sequence),
+  );
+  const sharedPairs = buildSharedPeptidePairs(remainingOld, remainingNew);
+  const matches = await findCandidateMatches(
+    remainingOld,
+    remainingNew,
+    sharedPairs,
+  );
+
+  const rows: ComparisonRow[] = [...exactSequences].map((sequence) => {
+    const oldProtein = oldBySequence.get(sequence)!;
+    const newProtein = newBySequence.get(sequence)!;
+    return createRow(oldProtein, newProtein, settings, {
+      id: `exact:${oldProtein.id}:${newProtein.id}`,
+      candidateBasis: [],
+      metrics: exactMetrics(oldProtein, newProtein),
       exact: true,
-      sequencePass: true,
-      mappablePeptideCount: evidence.count,
-      mappablePeptidePercent: evidence.percent,
-      peptidePass: true,
-      classification: "exact",
-      reviewStatus: "unreviewed",
-      reviewNote: "",
-    };
+    });
   });
-  const rows = [
-    ...exactRows,
-    ...unmatchedRows(
-      "old",
-      oldDatabase.proteins,
-      new Map(newDatabase.proteins.map((protein) => [protein.id, protein])),
-      matches.oldToNew,
-      exactSequences,
-      settings,
-    ),
-    ...unmatchedRows(
-      "new",
-      newDatabase.proteins,
-      new Map(oldDatabase.proteins.map((protein) => [protein.id, protein])),
-      matches.newToOld,
-      exactSequences,
-      settings,
-    ),
-  ];
-  return {
-    version: 1,
+
+  const oldById = new Map(remainingOld.map((protein) => [protein.id, protein]));
+  const newById = new Map(remainingNew.map((protein) => [protein.id, protein]));
+  const allPairKeys = new Set([...sharedPairs.keys(), ...matches.pairs.keys()]);
+  const pairedOld = new Set<string>();
+  const pairedNew = new Set<string>();
+  for (const key of [...allPairKeys].sort()) {
+    const sharedPair = sharedPairs.get(key);
+    const blastPair = matches.pairs.get(key);
+    const oldProtein =
+      sharedPair?.oldProtein ?? oldById.get(blastPair?.oldProteinId ?? "");
+    const newProtein =
+      sharedPair?.newProtein ?? newById.get(blastPair?.newProteinId ?? "");
+    if (!oldProtein || !newProtein) continue;
+    pairedOld.add(oldProtein.id);
+    pairedNew.add(newProtein.id);
+    const basis = new Set([
+      ...(sharedPair?.basis ?? []),
+      ...(blastPair?.basis ?? []),
+    ]);
+    rows.push(
+      createRow(oldProtein, newProtein, settings, {
+        id: `pair:${oldProtein.id}:${newProtein.id}`,
+        candidateBasis: [
+          "shared-peptide",
+          "blast-old-to-new",
+          "blast-new-to-old",
+        ].filter((entry) =>
+          basis.has(entry as ComparisonRow["candidateBasis"][number]),
+        ) as ComparisonRow["candidateBasis"],
+        metrics: blastPair?.metrics,
+        exact: false,
+      }),
+    );
+  }
+
+  for (const oldProtein of remainingOld) {
+    if (pairedOld.has(oldProtein.id)) continue;
+    rows.push(
+      createRow(oldProtein, undefined, settings, {
+        id: `old:${oldProtein.id}:unmatched`,
+        candidateBasis: [],
+        metrics: undefined,
+        exact: false,
+      }),
+    );
+  }
+  for (const newProtein of remainingNew) {
+    if (pairedNew.has(newProtein.id)) continue;
+    rows.push(
+      createRow(undefined, newProtein, settings, {
+        id: `new:${newProtein.id}:unmatched`,
+        candidateBasis: [],
+        metrics: undefined,
+        exact: false,
+      }),
+    );
+  }
+
+  const project: ComparisonProject = {
+    version: 2,
     createdAt: new Date().toISOString(),
     engine: matches.engine,
+    provenance: {
+      algorithmVersion: "2.0",
+      appVersion,
+      oldInputSha256: oldDatabase.summary.fileSha256,
+      newInputSha256: newDatabase.summary.fileSha256,
+    },
     settings,
     oldDatabase,
     newDatabase,
-    counts: deriveCounts(rows),
+    counts: deriveCounts(rows, oldDatabase, newDatabase),
     rows,
   };
+  return project;
+}
+
+export function hasCanonicalPairDuplicates(rows: ComparisonRow[]) {
+  const keys = rows
+    .filter((row) => row.oldProtein && row.newProtein)
+    .map((row) => pairKey(row.oldProtein!.id, row.newProtein!.id));
+  return new Set(keys).size !== keys.length;
 }

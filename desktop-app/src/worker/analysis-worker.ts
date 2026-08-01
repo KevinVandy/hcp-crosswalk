@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parentPort } from "node:worker_threads";
 
@@ -47,6 +48,9 @@ parentPort.on("message", async (request: WorkerAnalysisRequest) => {
       "old",
       request.settings.minimumPeptides,
     );
+    oldDatabase.summary.fileSha256 = createHash("sha256")
+      .update(oldBuffer)
+      .digest("hex");
 
     const newBuffer = await readFile(request.newPath);
     progress(
@@ -61,17 +65,21 @@ parentPort.on("message", async (request: WorkerAnalysisRequest) => {
       "new",
       request.settings.minimumPeptides,
     );
+    newDatabase.summary.fileSha256 = createHash("sha256")
+      .update(newBuffer)
+      .digest("hex");
 
     progress(
       request,
       "aligning",
       58,
-      "Finding exact groups and best protein matches",
+      "Finding exact groups, multi-HSP BLAST candidates, and shared-peptide pairs",
     );
     const project = await compareDatabases(
       oldDatabase,
       newDatabase,
       request.settings,
+      request.appVersion,
     );
     post({ type: "complete", jobId: request.jobId, project });
   } catch (error) {
