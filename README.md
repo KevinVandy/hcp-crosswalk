@@ -11,20 +11,76 @@ There is no shared application-code package. The desktop application is an inten
 
 ## Requirements
 
-- Node 22 (`nvm use` on macOS/Linux)
-- pnpm 11.15.1 through Corepack
+- Node 22 (`>=22 <24`; Node 24 is not supported)
+- pnpm 11.15.1
 - Windows 10/11 x64 or Apple Silicon macOS for desktop distribution builds
 
-## Install
+## Windows setup
+
+Install the official Node 22 x64 Windows package from the [Node.js v22 downloads](https://nodejs.org/download/release/latest-v22.x/). The Node installer includes npm and adds Node to the Windows PATH.
+
+Close and reopen VS Code after installing Node so new terminals receive the updated PATH. Then open a PowerShell terminal and verify Node and npm:
+
+```powershell
+node --version
+npm --version
+```
+
+The Node version must start with `v22`. Install the repository's pinned pnpm version globally with npm:
+
+```powershell
+npm install --global pnpm@11.15.1
+pnpm --version
+```
+
+`pnpm --version` should print `11.15.1`. From the repository root, install dependencies and the Windows BLAST+ runtime, then start the desktop app:
+
+```powershell
+pnpm install
+pnpm --filter hcp-crosswalk-desktop blast:install
+pnpm dev:desktop
+```
+
+Leave that terminal open while developing. Electron Forge starts the Vite development server and opens the desktop application.
+
+### Windows troubleshooting
+
+If `node`, `npm`, or `pnpm` is not recognized, completely restart VS Code first. If only `pnpm` is missing, confirm that npm's global binary directory is on the user PATH:
+
+```powershell
+npm config get prefix
+```
+
+On a standard Windows installation this prints `%APPDATA%\npm`. Add that directory to the user PATH if necessary, restart VS Code, and retry `pnpm --version`.
+
+If PowerShell reports that `npm.ps1` or `pnpm.ps1` cannot be loaded because running scripts are disabled, enable locally created scripts for your user account:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+Get-ExecutionPolicy
+```
+
+This does not require an administrator terminal, and `Get-ExecutionPolicy` should print `RemoteSigned`. Retry `npm --version` and `pnpm --version` after the policy change. As a one-command workaround on a managed computer where execution policy cannot be changed, use `npm.cmd` and `pnpm.cmd` instead.
+
+## macOS and Linux setup
+
+Use Node 22 through your preferred Node version manager. With NVM:
+
+### Install
 
 ```bash
 nvm install
 nvm use
-corepack enable
-pnpm install
+npm install --global pnpm@11.15.1
 ```
 
 `.nvmrc` tells NVM which version the repository expects, but NVM does not switch versions merely because the file exists. Run `nvm use` after entering the repository, or configure NVM's optional zsh auto-switch hook.
+
+Then install the workspace dependencies:
+
+```bash
+pnpm install
+```
 
 ## Development
 
