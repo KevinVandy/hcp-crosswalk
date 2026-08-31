@@ -525,6 +525,27 @@ export function DesktopApp() {
     }
   };
 
+  const handleWarningAcknowledgement = async (
+    warningId: string,
+    note: string,
+  ) => {
+    if (!activeId || legacyProject) return;
+    setSaveState("saving");
+    try {
+      const updated = await window.hcpCrosswalk.saveWarningAcknowledgement(
+        activeId,
+        warningId,
+        note,
+      );
+      setProject(updated);
+      setSaveState("saved");
+      void refreshSummaries();
+    } catch (caught) {
+      setSaveState("error");
+      throw caught;
+    }
+  };
+
   const importProject = async () => {
     try {
       const result = await window.hcpCrosswalk.importProject();
@@ -818,6 +839,7 @@ export function DesktopApp() {
               project={project}
               onProjectChange={handleProjectChange}
               onReconciliationDecision={handleReconciliationDecision}
+              onWarningAcknowledgement={handleWarningAcknowledgement}
               onExportJson={() => void exportJson()}
               onNewProject={newComparison}
               exporting={exporting}

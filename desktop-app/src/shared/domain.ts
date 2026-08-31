@@ -222,9 +222,19 @@ export type ReconciledProtein = {
 };
 
 export type ReconciliationWarning = {
+  id: string;
   code: "exact-low-shared-peptides" | "matched-elsewhere-without-accepted-pair";
   pairId: string;
   message: string;
+};
+
+export type WarningAcknowledgement = {
+  id: string;
+  warningId: string;
+  pairId: string;
+  code: ReconciliationWarning["code"];
+  timestamp: string;
+  note: string;
 };
 
 export type ReconciliationCounts = {
@@ -247,6 +257,9 @@ export type ReconciliationProjection = {
   proteins: ReconciledProtein[];
   components: EquivalenceComponent[];
   warnings: ReconciliationWarning[];
+  acknowledgedWarnings: Array<
+    ReconciliationWarning & { acknowledgement: WarningAcknowledgement }
+  >;
   counts: ReconciliationCounts;
 };
 
@@ -306,6 +319,7 @@ export type ComparisonProject = {
   counts: ComparisonCounts;
   rows: ComparisonRow[];
   reconciliation?: ReconciliationProjection;
+  warningAcknowledgements?: WarningAcknowledgement[];
 };
 
 export type AnyComparisonProject = ComparisonProject | LegacyComparisonProject;

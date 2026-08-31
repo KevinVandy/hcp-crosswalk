@@ -10,6 +10,7 @@ import {
   loadStoredComparison,
   saveReconciliationDecision,
   saveStoredComparison,
+  saveWarningAcknowledgement,
 } from "./comparison-store";
 import {
   balancedSettings,
@@ -137,6 +138,16 @@ describe("local comparison storage", () => {
     const loaded = await loadStoredComparison(id);
     expect(loaded.version).toBe(2);
     expect(loaded.rows[0]?.reviewStatus).toBe("exact-match");
+    if (loaded.version !== 2) throw new Error("Expected a version-2 project.");
+    const warningId = loaded.reconciliation?.warnings[0]?.id;
+    if (!warningId) throw new Error("Expected an evidence warning.");
+    const acknowledged = await saveWarningAcknowledgement(
+      id,
+      warningId,
+      "Reviewed the peptide evidence and accepted the exact-sequence result.",
+    );
+    expect(acknowledged.reconciliation?.warnings).toHaveLength(0);
+    expect(acknowledged.reconciliation?.acknowledgedWarnings).toHaveLength(1);
     const updated = await saveReconciliationDecision(
       id,
       "exact",
@@ -152,6 +163,9 @@ describe("local comparison storage", () => {
       confirmed: true,
       note: "Analyst override for persistence test.",
     });
+    expect(reloaded.warningAcknowledgements?.[0]?.note).toContain(
+      "Reviewed the peptide evidence",
+    );
   });
 
   it("creates, lists, reloads, and updates an atomic JSON project", async () => {

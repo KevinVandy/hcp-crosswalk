@@ -9,6 +9,7 @@ import type {
 } from "../shared/domain";
 import { applyAutomaticReviewStatus } from "../shared/domain";
 import {
+  acknowledgeReconciliationWarning,
   applyReconciliationDecision,
   initializeProjectReconciliation,
 } from "../shared/reconciliation";
@@ -129,6 +130,22 @@ export async function saveReconciliationDecision(
     disposition,
     note,
   );
+  await saveStoredComparison(id, updated);
+  return updated;
+}
+
+export async function saveWarningAcknowledgement(
+  id: string,
+  warningId: string,
+  note: string,
+) {
+  const project = await loadStoredComparison(id);
+  if (project.version !== 2) {
+    throw new Error(
+      "Version-1 projects are read-only. Reanalyze before acknowledging warnings.",
+    );
+  }
+  const updated = acknowledgeReconciliationWarning(project, warningId, note);
   await saveStoredComparison(id, updated);
   return updated;
 }

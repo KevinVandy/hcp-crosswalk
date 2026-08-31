@@ -11,6 +11,7 @@ import {
   type ProteinGroup,
 } from "./domain";
 import {
+  acknowledgeReconciliationWarning,
   applyReconciliationDecision,
   initializeProjectReconciliation,
 } from "./reconciliation";
@@ -245,5 +246,64 @@ describe("graph reconciliation", () => {
         },
       ],
     });
+  });
+
+  it("acknowledges exact low-peptide evidence warnings without erasing them", () => {
+    const oldProtein = protein("old", "O1", ["ABC"]);
+    const newProtein = protein("new", "N1", ["ABC"]);
+    const input = initializeProjectReconciliation(
+      project(
+        [oldProtein],
+        [newProtein],
+        [pair("exact", oldProtein, newProtein, true)],
+      ),
+    );
+    const warning = input.reconciliation?.warnings[0];
+    expect(warning?.code).toBe("exact-low-shared-peptides");
+    expect(() =>
+      acknowledgeReconciliationWarning(input, warning!.id, ""),
+    ).toThrow(/audit note/i);
+    const result = acknowledgeReconciliationWarning(
+      input,
+      warning!.id,
+      "Exact sequence equivalence reviewed despite limited shared evidence.",
+      {
+        timestamp: "2026-01-04T00:00:00.000Z",
+        acknowledgementId: "ack-1",
+      },
+    );
+    expect(result.reconciliation?.warnings).toHaveLength(0);
+    expect(result.reconciliation?.acknowledgedWarnings[0]).toMatchObject({
+      id: warning!.id,
+      acknowledgement: {
+        id: "ack-1",
+        note: "Exact sequence equivalence reviewed despite limited shared evidence.",
+      },
+    });
+  });
+
+  it("automatically clears matched-elsewhere conflicts after the decision is corrected", () => {
+    const oldProtein = protein("old", "O1", ["ABC"]);
+    const newProtein = protein("new", "N1", ["ABC"]);
+    let result = applyReconciliationDecision(
+      project(
+        [oldProtein],
+        [newProtein],
+        [pair("pair", oldProtein, newProtein)],
+      ),
+      "pair",
+      "rejected-old-matched-elsewhere",
+      "Old was believed to have an alternate mapping.",
+    );
+    expect(result.reconciliation?.warnings[0]?.code).toBe(
+      "matched-elsewhere-without-accepted-pair",
+    );
+    result = applyReconciliationDecision(
+      result,
+      "pair",
+      "rejected-distinct",
+      "No accepted alternate mapping was found.",
+    );
+    expect(result.reconciliation?.warnings).toHaveLength(0);
   });
 });

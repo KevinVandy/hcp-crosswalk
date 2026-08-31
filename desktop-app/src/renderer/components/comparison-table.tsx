@@ -39,6 +39,7 @@ import type {
 } from "@tanstack/react-table";
 import { rankItem } from "@tanstack/match-sorter-utils";
 import type { RankingInfo } from "@tanstack/match-sorter-utils";
+import { toast } from "sonner";
 import {
   ArrowDown,
   ArrowLeft,
@@ -53,6 +54,7 @@ import {
   ChevronsUp,
   ChevronsUpDown,
   Columns3,
+  Copy,
   FileDown,
   Filter,
   Group,
@@ -1950,13 +1952,30 @@ export function ComparisonTable({
                           </span>
                         )}
                         <div className="min-w-0">
-                          <TruncatedText
-                            text={
-                              sides.oldProtein?.accessions[0] ??
-                              "No Old candidate"
-                            }
-                            className="max-w-52 font-mono text-xs font-semibold"
-                          />
+                          <div className="flex items-center gap-1">
+                            <span className="select-text truncate font-mono text-xs font-semibold">
+                              {sides.oldProtein?.accessions[0] ??
+                                "No Old candidate"}
+                            </span>
+                            {sides.oldProtein && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                className="shrink-0"
+                                aria-label={`Copy Old accession ${sides.oldProtein.accessions[0]}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void navigator.clipboard.writeText(
+                                    sides.oldProtein!.accessions.join("\n"),
+                                  );
+                                  toast.success("Old accessions copied");
+                                }}
+                              >
+                                <Copy />
+                              </Button>
+                            )}
+                          </div>
                           <TruncatedText
                             text={
                               sides.oldProtein?.descriptions[0] ??
@@ -1992,12 +2011,30 @@ export function ComparisonTable({
                         pinnedSurface,
                       )}
                     >
-                      <TruncatedText
-                        text={
-                          sides.newProtein?.accessions[0] ?? "No New candidate"
-                        }
-                        className="max-w-52 font-mono text-xs"
-                      />
+                      <div className="flex items-center gap-1">
+                        <span className="select-text truncate font-mono text-xs">
+                          {sides.newProtein?.accessions[0] ??
+                            "No New candidate"}
+                        </span>
+                        {sides.newProtein && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            className="shrink-0"
+                            aria-label={`Copy New accession ${sides.newProtein.accessions[0]}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void navigator.clipboard.writeText(
+                                sides.newProtein!.accessions.join("\n"),
+                              );
+                              toast.success("New accessions copied");
+                            }}
+                          >
+                            <Copy />
+                          </Button>
+                        )}
+                      </div>
                       <TruncatedText
                         text={
                           sides.newProtein

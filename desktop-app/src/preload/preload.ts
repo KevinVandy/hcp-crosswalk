@@ -28,6 +28,12 @@ const api: DesktopApi = {
       disposition,
       note,
     }),
+  saveWarningAcknowledgement: (comparisonId, warningId, note) =>
+    ipcRenderer.invoke(ipcChannels.saveWarningAcknowledgement, {
+      comparisonId,
+      warningId,
+      note,
+    }),
   importProject: () => ipcRenderer.invoke(ipcChannels.importProject),
   reanalyzeLegacyProject: (project, settings) =>
     ipcRenderer.invoke(ipcChannels.reanalyzeLegacyProject, {

@@ -87,6 +87,11 @@ export type DesktopApi = {
     disposition: PairDisposition,
     note: string,
   ) => Promise<ComparisonProject>;
+  saveWarningAcknowledgement: (
+    comparisonId: string,
+    warningId: string,
+    note: string,
+  ) => Promise<ComparisonProject>;
   importProject: () => Promise<AnalysisResponse | undefined>;
   exportProjectJson: (project: AnyComparisonProject) => Promise<ExportResponse>;
   exportProjectWorkbook: (
@@ -123,6 +128,7 @@ export const ipcChannels = {
   loadComparison: "comparisons:load",
   saveComparison: "comparisons:save",
   saveReconciliationDecision: "comparisons:save-reconciliation-decision",
+  saveWarningAcknowledgement: "comparisons:save-warning-acknowledgement",
   importProject: "comparisons:import",
   exportProjectJson: "comparisons:export-json",
   exportProjectWorkbook: "comparisons:export-xlsx",

@@ -110,6 +110,10 @@ The **Shared peptides** table filter starts with all comparisons visible. Choose
 
 Use the **Reconciliation queue** filter to move directly among exact matches, automatic unique pairs with zero shared peptides, one-shared-peptide pairs needing reconciliation, provisional two-or-more-shared-peptide equivalents, and analyst-completed pairs.
 
+When reviewing a one-shared-peptide pair, open **Inspect** and use **All candidate mappings for these proteins**. The two lists show every pair involving the selected Old protein and every pair involving the selected New protein, sorted with the highest shared-peptide count first. These lists deliberately ignore the active results-table filter, so stronger alternate mappings remain visible while **Shared peptides = 1** is active. Use **Open pair** to move directly to an alternate pair without closing the panel. Accession text is selectable, and the copy buttons in the table and detail panel copy all accessions in that protein group.
+
+The **Active reconciliation warnings** banner opens a **Warning pairs** list. **Open pair** navigates directly to the affected comparison. A “matched elsewhere” decision conflict clears automatically when the pair is corrected. An exact-sequence/low-shared-peptide evidence warning can be cleared with **Acknowledge** only after entering an audit note. Acknowledgements are preserved in the project, shown in the pair audit area, and included in the Excel **Audit Trail**; the banner changes to **No active reconciliation warnings** when all current warnings have been corrected or acknowledged.
+
 ## Using the project on another Windows computer
 
 For normal use without a development environment, build the installer with `pnpm desktop:make`, then copy `desktop-app\out\make\squirrel.windows\x64\HCP-Crosswalk-Setup.exe` to the other computer by OneDrive, a network share, or a USB drive. The installer contains the application and BLAST runtime, so Node, npm, and pnpm are not required on the destination computer. Development builds are not code-signed yet, so Windows may display a publisher or SmartScreen warning.

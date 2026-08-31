@@ -78,6 +78,14 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       "Provisional accepted pairs",
       project.reconciliation?.counts.provisionalAcceptedPairs ?? 0,
     ],
+    [
+      "Active reconciliation warnings",
+      project.reconciliation?.warnings.length ?? 0,
+    ],
+    [
+      "Acknowledged reconciliation warnings",
+      project.reconciliation?.acknowledgedWarnings.length ?? 0,
+    ],
   ]);
   sheet.getRow(1).font = { bold: true };
   sheet.columns = [{ width: 36 }, { width: 80 }];
@@ -237,6 +245,7 @@ function addFinalProteinOutcomes(
 function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
   const sheet = workbook.addWorksheet("Audit Trail");
   configureSheet(sheet, [
+    { header: "Event type", key: "eventType", width: 28 },
     { header: "Event ID", key: "eventId", width: 42 },
     { header: "Timestamp", key: "timestamp", width: 26 },
     { header: "Comparison ID", key: "pairId", width: 42 },
@@ -245,11 +254,13 @@ function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     { header: "Previous", key: "previous", width: 38 },
     { header: "Next", key: "next", width: 38 },
     { header: "Origin", key: "origin", width: 18 },
+    { header: "Warning code", key: "warningCode", width: 36 },
     { header: "Audit note", key: "note", width: 70 },
   ]);
   for (const row of project.rows) {
     for (const event of row.reconciliation?.history ?? []) {
       sheet.addRow({
+        eventType: "Reconciliation decision",
         eventId: event.id,
         timestamp: event.timestamp,
         pairId: row.id,
@@ -261,6 +272,23 @@ function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
         note: event.note,
       });
     }
+  }
+  const rowsById = new Map(project.rows.map((row) => [row.id, row]));
+  for (const acknowledgement of project.warningAcknowledgements ?? []) {
+    const row = rowsById.get(acknowledgement.pairId);
+    sheet.addRow({
+      eventType: "Warning acknowledgement",
+      eventId: acknowledgement.id,
+      timestamp: acknowledgement.timestamp,
+      pairId: acknowledgement.pairId,
+      oldAccessions: row?.oldProtein?.accessions.join("; ") ?? "",
+      newAccessions: row?.newProtein?.accessions.join("; ") ?? "",
+      previous: "Active warning",
+      next: "Acknowledged",
+      origin: "analyst",
+      warningCode: acknowledgement.code,
+      note: acknowledgement.note,
+    });
   }
 }
 

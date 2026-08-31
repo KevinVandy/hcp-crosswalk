@@ -852,6 +852,47 @@ describe("dashboard summaries", () => {
     expect(screen.getAllByText("Old unique").length).toBeGreaterThan(0);
     expect(screen.getAllByText("New unique").length).toBeGreaterThan(0);
   });
+
+  it("opens warning pairs and records an evidence-warning acknowledgement", () => {
+    const exact = comparison(
+      "warning-pair",
+      protein("old", "OLD-WARNING", "ABCDE"),
+      protein("new", "NEW-WARNING", "ABCDE"),
+      "exact",
+      100,
+    );
+    exact.peptideMetrics = { ...exact.peptideMetrics, sharedDetectedCount: 1 };
+    const onProjectChange = vi.fn();
+    render(
+      <ProteinDashboard
+        project={project([exact])}
+        onProjectChange={onProjectChange}
+        onExportJson={vi.fn()}
+        onNewProject={vi.fn()}
+        exporting={false}
+        saveState="saved"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "View warning pairs" }));
+    expect(screen.getByText("Warning pairs")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open pair" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+    fireEvent.change(screen.getByLabelText("Required audit note"), {
+      target: { value: "Reviewed and accepted the exact-sequence evidence." },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save acknowledgement" }),
+    );
+
+    expect(onProjectChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        warningAcknowledgements: [
+          expect.objectContaining({ pairId: "warning-pair" }),
+        ],
+      }),
+    );
+  });
 });
 
 describe("dual-source comparison detail", () => {
@@ -876,6 +917,44 @@ describe("dual-source comparison detail", () => {
     expect(screen.getByText("New coverage")).toBeTruthy();
     expect(screen.getByText("Shared detected peptides")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Equivalent" })).toBeTruthy();
+  });
+
+  it("shows stronger alternate candidates independent of table filters", () => {
+    const alternateNew = protein("new", "NEW-STRONGER", "ABCDEFGHIJKL");
+    const stronger = comparison(
+      "stronger-pair",
+      oldProtein,
+      alternateNew,
+      "likely-equivalent",
+      100,
+    );
+    stronger.peptideMetrics = {
+      ...stronger.peptideMetrics,
+      sharedDetectedCount: 4,
+    };
+    const onSelectPair = vi.fn();
+
+    render(
+      <ComparisonDetailSheet
+        row={row}
+        allRows={[row, stronger]}
+        onClose={vi.fn()}
+        onReview={vi.fn()}
+        onSelectPair={onSelectPair}
+      />,
+    );
+
+    expect(
+      screen.getByText("All candidate mappings for these proteins"),
+    ).toBeTruthy();
+    expect(screen.getByText("NEW-STRONGER")).toBeTruthy();
+    expect(screen.getByText(/4 shared peptides/)).toBeTruthy();
+    fireEvent.click(
+      screen
+        .getAllByRole("button", { name: "Open pair" })
+        .find((button) => !(button as HTMLButtonElement).disabled)!,
+    );
+    expect(onSelectPair).toHaveBeenCalledWith("stronger-pair");
   });
 
   it("shows separate detection columns and expandable sequence context", () => {

@@ -45,6 +45,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { applyProjectSettings } from "@/lib/domain";
 import {
   summarizeDetectedPeptides,
@@ -58,6 +59,7 @@ import type {
   ReviewStatus,
 } from "@/lib/domain";
 import {
+  acknowledgeReconciliationWarning,
   applyReconciliationDecision,
   initializeProjectReconciliation,
 } from "@shared/reconciliation";
@@ -325,6 +327,7 @@ export function ProteinDashboard({
   project,
   onProjectChange,
   onReconciliationDecision,
+  onWarningAcknowledgement,
   onExportJson,
   onNewProject,
   exporting,
@@ -342,6 +345,7 @@ export function ProteinDashboard({
     disposition: PairDisposition,
     note: string,
   ) => Promise<void>;
+  onWarningAcknowledgement?: (warningId: string, note: string) => Promise<void>;
   onExportJson: () => void;
   onNewProject: () => void;
   exporting: boolean;
@@ -356,6 +360,10 @@ export function ProteinDashboard({
   onExportPairFasta?: (comparisonId: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
+  const [showWarnings, setShowWarnings] = useState(false);
+  const [acknowledgingWarningId, setAcknowledgingWarningId] =
+    useState<string>();
+  const [warningNote, setWarningNote] = useState("");
   const selected = project.rows.find((row) => row.id === selectedId);
   const reconciliation =
     project.reconciliation ??
@@ -490,6 +498,26 @@ export function ProteinDashboard({
     }
     void saveReconciliation(id, disposition, note);
   };
+  const acknowledgeWarning = async (warningId: string, note: string) => {
+    try {
+      if (onWarningAcknowledgement) {
+        await onWarningAcknowledgement(warningId, note);
+      } else {
+        onProjectChange(
+          acknowledgeReconciliationWarning(project, warningId, note),
+        );
+      }
+      setAcknowledgingWarningId(undefined);
+      setWarningNote("");
+      toast.success("Warning acknowledged");
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "Warning could not be acknowledged",
+      );
+    }
+  };
 
   return (
     <main
@@ -605,20 +633,141 @@ export function ProteinDashboard({
         />
       </div>
 
-      {reconciliation.warnings.length > 0 && (
+      {reconciliation.warnings.length > 0 ? (
         <Alert className="mt-4 border-amber-300/60 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
           <CircleAlert />
-          <AlertTitle>Reconciliation warnings</AlertTitle>
-          <AlertDescription>
-            {reconciliation.warnings.length.toLocaleString()} pair
-            {reconciliation.warnings.length === 1
-              ? " requires"
-              : "s require"}{" "}
-            attention, including exact matches with fewer than three shared
-            detected peptides or a “matched elsewhere” decision without an
-            accepted alternate mapping.
+          <AlertTitle>Active reconciliation warnings</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              {reconciliation.warnings.length.toLocaleString()} warning
+              {reconciliation.warnings.length === 1
+                ? " requires"
+                : "s require"}{" "}
+              analyst attention.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShowWarnings((visible) => !visible)}
+            >
+              {showWarnings ? "Hide warnings" : "View warning pairs"}
+            </Button>
           </AlertDescription>
         </Alert>
+      ) : (
+        <Alert className="mt-4 border-emerald-300/60 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100">
+          <Check />
+          <AlertTitle>No active reconciliation warnings</AlertTitle>
+          <AlertDescription>
+            {reconciliation.acknowledgedWarnings.length.toLocaleString()}{" "}
+            evidence warning
+            {reconciliation.acknowledgedWarnings.length === 1
+              ? " has"
+              : "s have"}{" "}
+            been acknowledged and remain available in the audit record.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {showWarnings && reconciliation.warnings.length > 0 && (
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle>Warning pairs</CardTitle>
+            <CardDescription>
+              Open a pair to correct its decision, or acknowledge an exact-match
+              evidence warning with an audit note.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {reconciliation.warnings.map((warning) => {
+              const warningRow = project.rows.find(
+                (row) => row.id === warning.pairId,
+              );
+              return (
+                <div key={warning.id} className="rounded-xl border p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap gap-2">
+                        <Badge variant="outline">
+                          {warning.code === "exact-low-shared-peptides"
+                            ? "Evidence warning"
+                            : "Decision conflict"}
+                        </Badge>
+                        <span className="select-text font-mono text-xs font-semibold">
+                          {warningRow?.oldProtein?.accessions.join(", ") ??
+                            "No Old"}
+                          {" ↔ "}
+                          {warningRow?.newProtein?.accessions.join(", ") ??
+                            "No New"}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                        {warning.message}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSelectedId(warning.pairId)}
+                      >
+                        Open pair
+                      </Button>
+                      {warning.code === "exact-low-shared-peptides" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setAcknowledgingWarningId(warning.id);
+                            setWarningNote("");
+                          }}
+                        >
+                          Acknowledge
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {acknowledgingWarningId === warning.id && (
+                    <div className="mt-3 border-t pt-3">
+                      <Label htmlFor={`warning-note-${warning.id}`}>
+                        Required audit note
+                      </Label>
+                      <Textarea
+                        id={`warning-note-${warning.id}`}
+                        className="mt-2"
+                        value={warningNote}
+                        onChange={(event) => setWarningNote(event.target.value)}
+                        placeholder="Explain why this evidence warning is acceptable…"
+                        rows={3}
+                      />
+                      <div className="mt-2 flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() =>
+                            void acknowledgeWarning(warning.id, warningNote)
+                          }
+                        >
+                          Save acknowledgement
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setAcknowledgingWarningId(undefined)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
       )}
 
       <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -940,7 +1089,10 @@ export function ProteinDashboard({
 
       <ComparisonDetailSheet
         row={selected}
+        allRows={project.rows}
+        warningAcknowledgements={project.warningAcknowledgements}
         onClose={() => setSelectedId(undefined)}
+        onSelectPair={setSelectedId}
         onReview={review}
         onReconcile={(id, disposition, note) =>
           saveReconciliation(id, disposition, note)

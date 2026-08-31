@@ -34,6 +34,7 @@ import type {
   PairDisposition,
   ProteinGroup,
   ReviewStatus,
+  WarningAcknowledgement,
 } from "@/lib/domain";
 import { pairDispositionLabels } from "@shared/reconciliation";
 
@@ -70,9 +71,26 @@ function ProteinRecordCard({
       </div>
       {protein ? (
         <>
-          <p className="mt-2 break-words font-mono text-sm font-semibold">
-            {protein.accessions.join(", ")}
-          </p>
+          <div className="mt-2 flex items-start gap-2">
+            <p className="select-text break-words font-mono text-sm font-semibold">
+              {protein.accessions.join(", ")}
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="shrink-0"
+              aria-label={`Copy ${label} accessions`}
+              onClick={() => {
+                void navigator.clipboard.writeText(
+                  protein.accessions.join("\n"),
+                );
+                toast.success(`${label} accessions copied`);
+              }}
+            >
+              <Clipboard />
+            </Button>
+          </div>
           {protein.preferredNames.length > 0 && (
             <p className="mt-1 text-xs font-medium">
               {protein.preferredNames.join(", ")}
@@ -152,13 +170,19 @@ function MetadataCard({
 
 export function ComparisonDetailSheet({
   row,
+  allRows = [],
+  warningAcknowledgements = [],
   onClose,
+  onSelectPair,
   onReview,
   onReconcile,
   onExportPairFasta,
 }: {
   row?: ComparisonRow;
+  allRows?: ComparisonRow[];
+  warningAcknowledgements?: WarningAcknowledgement[];
   onClose: () => void;
+  onSelectPair?: (id: string) => void;
   onReview: (id: string, status: ReviewStatus, note: string) => void;
   onReconcile?: (
     id: string,
@@ -193,6 +217,43 @@ export function ComparisonDetailSheet({
   ]);
 
   const sides = row ? normalizeComparisonSides(row) : undefined;
+  const candidateRows = row
+    ? {
+        old: allRows
+          .filter(
+            (candidate) =>
+              sides?.oldProtein &&
+              normalizeComparisonSides(candidate).oldProtein?.id ===
+                sides.oldProtein.id,
+          )
+          .sort(
+            (left, right) =>
+              right.peptideMetrics.sharedDetectedCount -
+                left.peptideMetrics.sharedDetectedCount ||
+              Number(right.exact) - Number(left.exact) ||
+              left.id.localeCompare(right.id),
+          ),
+        new: allRows
+          .filter(
+            (candidate) =>
+              sides?.newProtein &&
+              normalizeComparisonSides(candidate).newProtein?.id ===
+                sides.newProtein.id,
+          )
+          .sort(
+            (left, right) =>
+              right.peptideMetrics.sharedDetectedCount -
+                left.peptideMetrics.sharedDetectedCount ||
+              Number(right.exact) - Number(left.exact) ||
+              left.id.localeCompare(right.id),
+          ),
+      }
+    : { old: [], new: [] };
+  const pairWarningAcknowledgements = row
+    ? warningAcknowledgements.filter(
+        (acknowledgement) => acknowledgement.pairId === row.id,
+      )
+    : [];
   const sharedPeptides = row?.peptideMetrics.sharedDetectedCount ?? 0;
   const pairFasta =
     row && sides?.oldProtein && sides.newProtein
@@ -392,6 +453,116 @@ export function ComparisonDetailSheet({
                   </div>
                 </div>
 
+                {(sides.oldProtein || sides.newProtein) && (
+                  <div className="rounded-xl border p-4">
+                    <p className="text-sm font-semibold">
+                      All candidate mappings for these proteins
+                    </p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                      These lists ignore the active results-table filter, so a
+                      one-shared-peptide pair can be checked immediately for
+                      stronger alternatives. Open another pair without closing
+                      this panel.
+                    </p>
+                    <div className="mt-4 grid gap-4 md:grid-cols-2">
+                      {(
+                        [
+                          {
+                            key: "old",
+                            label: "Pairs involving this Old protein",
+                            rows: candidateRows.old,
+                          },
+                          {
+                            key: "new",
+                            label: "Pairs involving this New protein",
+                            rows: candidateRows.new,
+                          },
+                        ] as const
+                      ).map((group) => (
+                        <div
+                          key={group.key}
+                          className="rounded-lg bg-muted/30 p-3"
+                        >
+                          <p className="text-xs font-semibold">
+                            {group.label} · {group.rows.length.toLocaleString()}
+                          </p>
+                          <div className="mt-2 space-y-2">
+                            {group.rows.map((candidate) => {
+                              const candidateSides =
+                                normalizeComparisonSides(candidate);
+                              const counterpart =
+                                group.key === "old"
+                                  ? candidateSides.newProtein
+                                  : candidateSides.oldProtein;
+                              return (
+                                <div
+                                  key={candidate.id}
+                                  className="flex items-center justify-between gap-3 rounded-md border bg-background p-2"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="select-text break-all font-mono text-xs font-medium">
+                                        {counterpart?.accessions.join(", ") ??
+                                          "No counterpart"}
+                                      </span>
+                                      {candidate.id === row.id && (
+                                        <Badge variant="outline">Current</Badge>
+                                      )}
+                                    </div>
+                                    <p className="mt-1 text-[11px] text-muted-foreground">
+                                      {candidate.peptideMetrics.sharedDetectedCount.toLocaleString()}{" "}
+                                      shared peptide
+                                      {candidate.peptideMetrics
+                                        .sharedDetectedCount === 1
+                                        ? ""
+                                        : "s"}
+                                      {candidate.exact
+                                        ? " · Exact sequence"
+                                        : ""}
+                                      {candidate.reconciliation
+                                        ? ` · ${pairDispositionLabels[candidate.reconciliation.current]}`
+                                        : ""}
+                                    </p>
+                                  </div>
+                                  <div className="flex shrink-0 gap-1">
+                                    {counterpart && (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        aria-label={`Copy ${counterpart.accessions.join(", ")}`}
+                                        onClick={() => {
+                                          void navigator.clipboard.writeText(
+                                            counterpart.accessions.join("\n"),
+                                          );
+                                          toast.success("Accessions copied");
+                                        }}
+                                      >
+                                        <Clipboard />
+                                      </Button>
+                                    )}
+                                    <Button
+                                      type="button"
+                                      size="xs"
+                                      variant="outline"
+                                      disabled={candidate.id === row.id}
+                                      onClick={() =>
+                                        onSelectPair?.(candidate.id)
+                                      }
+                                    >
+                                      Open pair
+                                    </Button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <Tabs defaultValue="alignment">
                   <TabsList>
                     <TabsTrigger value="alignment">
@@ -566,6 +737,35 @@ export function ComparisonDetailSheet({
                       </div>
                     </div>
                   ) : null}
+                  {pairWarningAcknowledgements.length > 0 && (
+                    <div className="mt-5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+                      <p className="text-sm font-semibold">
+                        Warning acknowledgement audit
+                      </p>
+                      <div className="mt-3 space-y-3">
+                        {[...pairWarningAcknowledgements]
+                          .reverse()
+                          .map((acknowledgement) => (
+                            <div
+                              key={acknowledgement.id}
+                              className="text-xs leading-5"
+                            >
+                              <p className="font-medium">
+                                Exact-match evidence warning acknowledged
+                              </p>
+                              <p className="text-muted-foreground">
+                                {new Date(
+                                  acknowledgement.timestamp,
+                                ).toLocaleString()}
+                              </p>
+                              <p className="mt-1 whitespace-pre-wrap">
+                                {acknowledgement.note}
+                              </p>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </ScrollArea>

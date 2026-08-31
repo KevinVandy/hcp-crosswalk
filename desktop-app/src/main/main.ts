@@ -39,6 +39,7 @@ import {
   listStoredComparisons,
   loadStoredComparison,
   saveReconciliationDecision,
+  saveWarningAcknowledgement,
   saveStoredComparison,
   storageDirectory,
 } from "./comparison-store";
@@ -367,6 +368,18 @@ function registerIpc() {
         input.comparisonId,
         input.pairId,
         input.disposition,
+        input.note,
+      ),
+  );
+  ipcMain.handle(
+    ipcChannels.saveWarningAcknowledgement,
+    async (
+      _event,
+      input: { comparisonId: string; warningId: string; note: string },
+    ) =>
+      saveWarningAcknowledgement(
+        input.comparisonId,
+        input.warningId,
         input.note,
       ),
   );
