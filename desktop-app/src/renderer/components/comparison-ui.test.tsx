@@ -228,6 +228,40 @@ function project(rows: ComparisonRow[]): ComparisonProject {
 }
 
 describe("comparison table grouping", () => {
+  it("marks and reopens the last inspected comparison", () => {
+    const oldProtein = protein("old", "OLD-LAST", "ABCDE");
+    const newProtein = protein("new", "NEW-LAST", "ABCDE");
+    const inspected = comparison(
+      "last-inspected",
+      oldProtein,
+      newProtein,
+      "exact",
+      100,
+    );
+    const onSelect = vi.fn();
+
+    const view = render(
+      <ComparisonTable
+        project={project([inspected])}
+        onSelect={onSelect}
+        lastInspectedId="last-inspected"
+      />,
+    );
+
+    expect(screen.getByText("Last inspected pair")).toBeTruthy();
+    expect(screen.getByText("Contains last inspected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    expect(onSelect).toHaveBeenCalledWith(inspected);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand comparison group" }),
+    );
+    expect(
+      view.container.querySelector('[data-last-inspected="true"]'),
+    ).toBeTruthy();
+    expect(screen.getByText("Last inspected")).toBeTruthy();
+  });
+
   it("shows zero-, one-, and two-shared comparisons by default", () => {
     const oldProtein = protein("old", "OLD-1", "ABCDE");
     const rows = [0, 1, 2].map((sharedDetectedCount) => {
@@ -808,6 +842,39 @@ describe("comparison table grouping", () => {
 });
 
 describe("dashboard summaries", () => {
+  it("records the pair that was open when the detail panel closes", async () => {
+    const inspected = comparison(
+      "dashboard-inspected",
+      protein("old", "OLD-DASHBOARD", "ABCDE"),
+      protein("new", "NEW-DASHBOARD", "ABCDE"),
+      "exact",
+      100,
+    );
+    render(
+      <ProteinDashboard
+        project={project([inspected])}
+        onProjectChange={vi.fn()}
+        onExportJson={vi.fn()}
+        onNewProject={vi.fn()}
+        exporting={false}
+        saveState="saved"
+        desktopShell
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand comparison group" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+    expect(screen.getByText("Protein comparison")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    await waitFor(() =>
+      expect(screen.getByText("Last inspected pair")).toBeTruthy(),
+    );
+    expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
+  });
+
   it("headlines graph reconciliation counts and keeps evidence summaries", () => {
     const oldProtein = protein("old", "OLD-1", "ABCDE");
     const rows = [0, 1, 2].map((sharedDetectedCount) => {

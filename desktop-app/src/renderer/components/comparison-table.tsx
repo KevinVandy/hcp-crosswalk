@@ -1455,12 +1455,14 @@ function PeptideMatchCell({ row }: { row: ComparisonRow }) {
 export function ComparisonTable({
   project,
   onSelect,
+  lastInspectedId,
   onReview,
   onExport,
   exporting = false,
 }: {
   project: ComparisonProject;
   onSelect: (row: ComparisonRow) => void;
+  lastInspectedId?: string;
   onReview?: (id: string, status: ReviewStatus, note: string) => void;
   onExport?: (
     format: TableExportFormat,
@@ -1525,6 +1527,22 @@ export function ComparisonTable({
   const sequenceSides = sequenceRow
     ? normalizeComparisonSides(sequenceRow)
     : undefined;
+  const lastInspectedRow = project.rows.find(
+    (row) => row.id === lastInspectedId,
+  );
+  const lastInspectedSides = lastInspectedRow
+    ? normalizeComparisonSides(lastInspectedRow)
+    : undefined;
+  const lastInspectedIsFilteredIn = lastInspectedId
+    ? table
+        .getFilteredRowModel()
+        .flatRows.some((row) => row.original.id === lastInspectedId)
+    : false;
+  const lastInspectedIsOnPage = lastInspectedId
+    ? table
+        .getRowModel()
+        .flatRows.some((row) => row.original.id === lastInspectedId)
+    : false;
 
   return (
     <Card className="min-w-0 gap-0 overflow-hidden">
@@ -1698,6 +1716,40 @@ export function ComparisonTable({
         </div>
       </CardHeader>
 
+      {lastInspectedRow && lastInspectedSides && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sky-300/70 bg-sky-50 px-4 py-2.5 text-sky-950 dark:border-sky-800 dark:bg-sky-950/35 dark:text-sky-100">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold">Last inspected pair</p>
+            <p className="select-text mt-0.5 truncate font-mono text-xs">
+              {lastInspectedSides.oldProtein?.accessions.join(", ") ??
+                "No Old candidate"}
+              {" ↔ "}
+              {lastInspectedSides.newProtein?.accessions.join(", ") ??
+                "No New candidate"}
+            </p>
+            {!lastInspectedIsFilteredIn ? (
+              <p className="mt-0.5 text-[10px] text-sky-800 dark:text-sky-200">
+                This pair is outside the active table filters.
+              </p>
+            ) : !lastInspectedIsOnPage ? (
+              <p className="mt-0.5 text-[10px] text-sky-800 dark:text-sky-200">
+                This pair is outside the current page or inside a collapsed
+                group.
+              </p>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="shrink-0 bg-background"
+            onClick={() => onSelect(lastInspectedRow)}
+          >
+            Reopen
+          </Button>
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <Table className="min-w-[1180px]">
           <TableHeader>
@@ -1805,9 +1857,18 @@ export function ComparisonTable({
                 : 1;
               const visibleCells = tableRow.getVisibleCellsByColumnId();
               const pinnedSurface = grouped ? "grouped" : "row";
+              const isLastInspected =
+                !grouped && comparison.id === lastInspectedId;
+              const containsLastInspected =
+                grouped &&
+                Boolean(lastInspectedId) &&
+                tableRow
+                  .getLeafRows()
+                  .some((row) => row.original.id === lastInspectedId);
               return (
                 <TableRow
                   key={tableRow.id}
+                  data-last-inspected={isLastInspected || undefined}
                   className={cn(
                     "group/row",
                     grouped
@@ -1815,6 +1876,10 @@ export function ComparisonTable({
                       : "cursor-pointer bg-card hover:bg-muted/20",
                     tableRow.depth > 0 &&
                       "animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-out motion-reduce:animate-none",
+                    isLastInspected &&
+                      "bg-sky-50/90 hover:bg-sky-100/90 [&>td:first-child]:border-l-4 [&>td:first-child]:border-l-sky-500 dark:bg-sky-950/35 dark:hover:bg-sky-950/50",
+                    containsLastInspected &&
+                      "bg-sky-50/70 hover:bg-sky-100/80 dark:bg-sky-950/25 dark:hover:bg-sky-950/40",
                   )}
                   onClick={() => {
                     if (grouped) {
@@ -1899,6 +1964,19 @@ export function ComparisonTable({
                           </>
                         )}
                         <ClassificationBadge row={comparison} />
+                        {isLastInspected && (
+                          <Badge className="bg-sky-600 text-[9px] text-white hover:bg-sky-600">
+                            Last inspected
+                          </Badge>
+                        )}
+                        {containsLastInspected && (
+                          <Badge
+                            variant="outline"
+                            className="border-sky-500 text-[9px] text-sky-800 dark:text-sky-200"
+                          >
+                            Contains last inspected
+                          </Badge>
+                        )}
                       </div>
                     </TableCell>
                   )}

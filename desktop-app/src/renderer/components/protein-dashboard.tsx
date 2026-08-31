@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Check,
@@ -363,11 +363,20 @@ export function ProteinDashboard({
   onExportPairFasta?: (comparisonId: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
+  const [lastInspectedId, setLastInspectedId] = useState<string>();
   const [showWarnings, setShowWarnings] = useState(false);
   const [acknowledgingWarningId, setAcknowledgingWarningId] =
     useState<string>();
   const [warningNote, setWarningNote] = useState("");
   const selected = project.rows.find((row) => row.id === selectedId);
+  useEffect(() => {
+    setSelectedId(undefined);
+    setLastInspectedId(undefined);
+  }, [
+    project.createdAt,
+    project.oldDatabase.summary.fileName,
+    project.newDatabase.summary.fileName,
+  ]);
   const reconciliation =
     project.reconciliation ??
     initializeProjectReconciliation(project).reconciliation!;
@@ -1076,6 +1085,7 @@ export function ProteinDashboard({
           <ComparisonTable
             project={project}
             onSelect={(row) => setSelectedId(row.id)}
+            lastInspectedId={lastInspectedId}
             onReview={legacyReadOnly ? undefined : review}
             onExport={legacyReadOnly ? undefined : onExportTable}
             exporting={exporting}
@@ -1108,7 +1118,10 @@ export function ProteinDashboard({
         row={selected}
         allRows={project.rows}
         warningAcknowledgements={project.warningAcknowledgements}
-        onClose={() => setSelectedId(undefined)}
+        onClose={() => {
+          if (selectedId) setLastInspectedId(selectedId);
+          setSelectedId(undefined);
+        }}
         onSelectPair={setSelectedId}
         onReview={review}
         onReconcile={(id, disposition, note) =>
