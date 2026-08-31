@@ -91,7 +91,7 @@ describe("version-2 evidence classification", () => {
     });
   });
 
-  it("automatically reviews identical sequences with equal detected peptide sets", () => {
+  it("automatically reviews identical sequences regardless of detected peptide equality", () => {
     const oldProtein = protein("old", "old", "ABCDEFGHIJK", [
       evidence("ABC", 1),
       evidence("DEF", 4),
@@ -123,10 +123,10 @@ describe("version-2 evidence classification", () => {
     expect(
       applyAutomaticReviewStatus({ ...unequalPeptides, exact: true })
         .reviewStatus,
-    ).toBe("unreviewed");
+    ).toBe("exact-match");
   });
 
-  it("automatically reviews non-identical sequences with more than five fully shared peptides", () => {
+  it("automatically reviews non-identical sequences with two or more shared peptides", () => {
     const shared = ["AAA", "CCC", "DDD", "EEE", "FFF", "GGG"].map(
       (sequence, index) => evidence(sequence, index * 3 + 1),
     );
@@ -154,7 +154,7 @@ describe("version-2 evidence classification", () => {
       protein("new", "five", "XAAACCCDDDEEEFFF", shared.slice(0, 5)),
     );
     expect(applyAutomaticReviewStatus(fiveShared).reviewStatus).toBe(
-      "unreviewed",
+      "equivalent",
     );
   });
 

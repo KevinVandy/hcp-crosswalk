@@ -228,7 +228,7 @@ function project(rows: ComparisonRow[]): ComparisonProject {
 }
 
 describe("comparison table grouping", () => {
-  it("hides comparisons with zero or one shared peptide by default", () => {
+  it("shows zero-, one-, and two-shared comparisons by default", () => {
     const oldProtein = protein("old", "OLD-1", "ABCDE");
     const rows = [0, 1, 2].map((sharedDetectedCount) => {
       const row = comparison(
@@ -253,30 +253,46 @@ describe("comparison table grouping", () => {
       screen.getByText(
         (_content, element) =>
           element?.getAttribute("data-slot") === "card-description" &&
-          element.textContent?.includes("· 1 comparison rows") === true,
+          element.textContent?.includes("· 3 comparison rows") === true,
       ),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Filter by shared detected peptide count",
       }).textContent,
-    ).toContain("Shared peptides > 1");
+    ).toContain("Shared peptides");
+    expect(screen.queryByText("Shared detected peptide count")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Filter by Reconciliation queue" }),
+    ).toBeTruthy();
 
     fireEvent.click(
       screen.getByRole("button", {
         name: "Filter by shared detected peptide count",
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
-
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Peptides" }), {
+      target: { value: "1" },
+    });
+    expect(
+      screen.getByRole("button", {
+        name: "Filter by shared detected peptide count",
+      }).textContent,
+    ).toContain("Shared peptides = 1");
     expect(
       screen.getByText(
         (_content, element) =>
           element?.getAttribute("data-slot") === "card-description" &&
-          element.textContent?.includes("· 3 comparison rows") === true,
+          element.textContent?.includes("· 1 comparison rows") === true,
       ),
     ).toBeTruthy();
-    expect(screen.queryByText("Shared detected peptide count")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Greater than" }));
+    expect(
+      screen.getByRole("button", {
+        name: "Filter by shared detected peptide count",
+      }).textContent,
+    ).toContain("Shared peptides > 1");
   });
 
   it("selects filtered rows and exports XLSX by default", () => {
@@ -792,7 +808,7 @@ describe("comparison table grouping", () => {
 });
 
 describe("dashboard summaries", () => {
-  it("headlines peptide-supported candidates and omits sequence-only reporting", () => {
+  it("headlines graph reconciliation counts and keeps evidence summaries", () => {
     const oldProtein = protein("old", "OLD-1", "ABCDE");
     const rows = [0, 1, 2].map((sharedDetectedCount) => {
       const row = comparison(
@@ -821,10 +837,13 @@ describe("dashboard summaries", () => {
     );
 
     const candidateCard = screen
-      .getByText("Candidate pairs")
+      .getByText("Accepted mappings")
       .closest('[data-slot="card"]');
-    expect(candidateCard?.textContent).toContain("Candidate pairs1");
-    expect(candidateCard?.textContent).toContain("3 total comparisons");
+    expect(candidateCard?.textContent).toContain("Accepted mappings1");
+    expect(candidateCard?.textContent).toContain("1 provisional");
+    expect(screen.getByText("Old equivalent")).toBeTruthy();
+    expect(screen.getByText("New equivalent")).toBeTruthy();
+    expect(screen.getByText("Needs reconciliation")).toBeTruthy();
     expect(screen.queryByText("Sequence only")).toBeNull();
     expect(screen.getByText("Peptide summary")).toBeTruthy();
     expect(screen.getByText("Reviewed decisions summary")).toBeTruthy();
@@ -856,7 +875,7 @@ describe("dual-source comparison detail", () => {
     expect(screen.getByText("Old coverage")).toBeTruthy();
     expect(screen.getByText("New coverage")).toBeTruthy();
     expect(screen.getByText("Shared detected peptides")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Exact Match" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Equivalent" })).toBeTruthy();
   });
 
   it("shows separate detection columns and expandable sequence context", () => {

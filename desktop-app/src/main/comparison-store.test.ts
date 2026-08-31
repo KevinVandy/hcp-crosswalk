@@ -8,6 +8,7 @@ import {
   createStoredComparison,
   listStoredComparisons,
   loadStoredComparison,
+  saveReconciliationDecision,
   saveStoredComparison,
 } from "./comparison-store";
 import {
@@ -136,6 +137,21 @@ describe("local comparison storage", () => {
     const loaded = await loadStoredComparison(id);
     expect(loaded.version).toBe(2);
     expect(loaded.rows[0]?.reviewStatus).toBe("exact-match");
+    const updated = await saveReconciliationDecision(
+      id,
+      "exact",
+      "rejected-distinct",
+      "Analyst override for persistence test.",
+    );
+    expect(updated.rows[0]?.reconciliation?.history).toHaveLength(1);
+    const reloaded = await loadStoredComparison(id);
+    if (reloaded.version !== 2)
+      throw new Error("Expected a version-2 project.");
+    expect(reloaded.rows[0]?.reconciliation).toMatchObject({
+      current: "rejected-distinct",
+      confirmed: true,
+      note: "Analyst override for persistence test.",
+    });
   });
 
   it("creates, lists, reloads, and updates an atomic JSON project", async () => {

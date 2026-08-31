@@ -21,6 +21,13 @@ const api: DesktopApi = {
     ipcRenderer.invoke(ipcChannels.loadComparison, comparisonId),
   saveComparison: (comparisonId, project) =>
     ipcRenderer.invoke(ipcChannels.saveComparison, { comparisonId, project }),
+  saveReconciliationDecision: (comparisonId, pairId, disposition, note) =>
+    ipcRenderer.invoke(ipcChannels.saveReconciliationDecision, {
+      comparisonId,
+      pairId,
+      disposition,
+      note,
+    }),
   importProject: () => ipcRenderer.invoke(ipcChannels.importProject),
   reanalyzeLegacyProject: (project, settings) =>
     ipcRenderer.invoke(ipcChannels.reanalyzeLegacyProject, {

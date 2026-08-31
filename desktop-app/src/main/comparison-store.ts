@@ -4,9 +4,14 @@ import { join } from "node:path";
 
 import type {
   AnyComparisonProject,
+  PairDisposition,
   StoredComparisonSummary,
 } from "../shared/domain";
 import { applyAutomaticReviewStatus } from "../shared/domain";
+import {
+  applyReconciliationDecision,
+  initializeProjectReconciliation,
+} from "../shared/reconciliation";
 
 const comparisonIdPattern = /^[0-9a-f-]{36}$/i;
 
@@ -93,10 +98,10 @@ export async function loadStoredComparison(
       await readFile(projectPath(id), "utf8"),
     ) as AnyComparisonProject;
     return project.version === 2
-      ? {
+      ? initializeProjectReconciliation({
           ...project,
           rows: project.rows.map(applyAutomaticReviewStatus),
-        }
+        })
       : project;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -104,6 +109,28 @@ export async function loadStoredComparison(
     }
     throw error;
   }
+}
+
+export async function saveReconciliationDecision(
+  id: string,
+  pairId: string,
+  disposition: PairDisposition,
+  note: string,
+) {
+  const project = await loadStoredComparison(id);
+  if (project.version !== 2) {
+    throw new Error(
+      "Version-1 projects are read-only. Reanalyze before reconciling pairs.",
+    );
+  }
+  const updated = applyReconciliationDecision(
+    project,
+    pairId,
+    disposition,
+    note,
+  );
+  await saveStoredComparison(id, updated);
+  return updated;
 }
 
 export async function listStoredComparisons(): Promise<

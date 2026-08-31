@@ -2,6 +2,7 @@ import type {
   AnalysisSettings,
   AnyComparisonProject,
   ComparisonProject,
+  PairDisposition,
   StoredComparisonSummary,
 } from "./domain";
 
@@ -80,6 +81,12 @@ export type DesktopApi = {
     comparisonId: string,
     project: AnyComparisonProject,
   ) => Promise<SaveResponse>;
+  saveReconciliationDecision: (
+    comparisonId: string,
+    pairId: string,
+    disposition: PairDisposition,
+    note: string,
+  ) => Promise<ComparisonProject>;
   importProject: () => Promise<AnalysisResponse | undefined>;
   exportProjectJson: (project: AnyComparisonProject) => Promise<ExportResponse>;
   exportProjectWorkbook: (
@@ -115,6 +122,7 @@ export const ipcChannels = {
   listComparisons: "comparisons:list",
   loadComparison: "comparisons:load",
   saveComparison: "comparisons:save",
+  saveReconciliationDecision: "comparisons:save-reconciliation-decision",
   importProject: "comparisons:import",
   exportProjectJson: "comparisons:export-json",
   exportProjectWorkbook: "comparisons:export-xlsx",

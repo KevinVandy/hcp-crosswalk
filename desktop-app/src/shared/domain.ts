@@ -23,6 +23,8 @@ export type ProteinGroup = {
   preferredNames: string[];
   peptides: PeptideEvidence[];
   peptideCount: number;
+  uniquePeptideCount?: number;
+  top3Sum?: number;
   totalArea: number;
 };
 
@@ -174,6 +176,80 @@ export type Assessment =
 export type CandidateBasis =
   "shared-peptide" | "blast-old-to-new" | "blast-new-to-old";
 
+export type PairDisposition =
+  | "accepted-equivalent"
+  | "rejected-distinct"
+  | "rejected-old-matched-elsewhere"
+  | "rejected-new-matched-elsewhere"
+  | "rejected-both-matched-elsewhere"
+  | "needs-reconciliation";
+
+export type DecisionOrigin =
+  | "automatic-exact"
+  | "automatic-zero-shared"
+  | "automatic-one-shared"
+  | "automatic-two-plus-shared"
+  | "migrated-v2"
+  | "analyst";
+
+export type ReviewEvent = {
+  id: string;
+  timestamp: string;
+  previous: PairDisposition;
+  next: PairDisposition;
+  origin: DecisionOrigin;
+  note: string;
+};
+
+export type PairReconciliation = {
+  initial: PairDisposition;
+  current: PairDisposition;
+  origin: DecisionOrigin;
+  confirmed: boolean;
+  note: string;
+  history: ReviewEvent[];
+};
+
+export type ProteinReconciliationOutcome =
+  "equivalent" | "unique" | "needs-reconciliation";
+
+export type ReconciledProtein = {
+  proteinId: string;
+  side: DatabaseSide;
+  outcome: ProteinReconciliationOutcome;
+  acceptedPairIds: string[];
+  pendingPairIds: string[];
+};
+
+export type ReconciliationWarning = {
+  code: "exact-low-shared-peptides" | "matched-elsewhere-without-accepted-pair";
+  pairId: string;
+  message: string;
+};
+
+export type ReconciliationCounts = {
+  old: Record<ProteinReconciliationOutcome, number>;
+  new: Record<ProteinReconciliationOutcome, number>;
+  acceptedPairs: number;
+  equivalenceComponents: number;
+  provisionalAcceptedPairs: number;
+  analystConfirmedPairs: number;
+};
+
+export type EquivalenceComponent = {
+  id: string;
+  oldProteinIds: string[];
+  newProteinIds: string[];
+  pairIds: string[];
+};
+
+export type ReconciliationProjection = {
+  proteins: ReconciledProtein[];
+  components: EquivalenceComponent[];
+  warnings: ReconciliationWarning[];
+  counts: ReconciliationCounts;
+};
+
 export type ComparisonRow = {
   id: string;
   oldProtein?: ProteinGroup;
@@ -188,6 +264,7 @@ export type ComparisonRow = {
   classification: Assessment;
   reviewStatus: ReviewStatus;
   reviewNote: string;
+  reconciliation?: PairReconciliation;
 };
 
 export type AssessmentCounts = {
@@ -218,7 +295,7 @@ export type ComparisonProject = {
     parameters: BlastParameters;
   };
   provenance: {
-    algorithmVersion: "2.0";
+    algorithmVersion: "2.0" | "3.0";
     appVersion?: string;
     oldInputSha256?: string;
     newInputSha256?: string;
@@ -228,6 +305,7 @@ export type ComparisonProject = {
   newDatabase: ParsedDatabase;
   counts: ComparisonCounts;
   rows: ComparisonRow[];
+  reconciliation?: ReconciliationProjection;
 };
 
 export type AnyComparisonProject = ComparisonProject | LegacyComparisonProject;
@@ -345,20 +423,11 @@ function uniqueSequences(peptides: PeptideEvidence[]) {
 }
 
 export function hasExactMatchReviewEvidence(row: ComparisonRow) {
-  if (
-    !row.exact ||
-    !row.oldProtein ||
-    !row.newProtein ||
-    row.oldProtein.sequence !== row.newProtein.sequence
-  ) {
-    return false;
-  }
-
-  const oldPeptides = uniqueSequences(row.oldProtein.peptides);
-  const newPeptides = uniqueSequences(row.newProtein.peptides);
-  return (
-    oldPeptides.size === newPeptides.size &&
-    [...oldPeptides].every((sequence) => newPeptides.has(sequence))
+  return Boolean(
+    row.exact &&
+    row.oldProtein &&
+    row.newProtein &&
+    row.oldProtein.sequence === row.newProtein.sequence,
   );
 }
 
@@ -367,8 +436,7 @@ export function hasEquivalentReviewEvidence(row: ComparisonRow) {
     row.oldProtein &&
     row.newProtein &&
     row.oldProtein.sequence !== row.newProtein.sequence &&
-    row.peptideMetrics.sharedDetectedCount > 5 &&
-    row.peptideMetrics.sharedContainmentPercent === 100,
+    row.peptideMetrics.sharedDetectedCount >= 2,
   );
 }
 

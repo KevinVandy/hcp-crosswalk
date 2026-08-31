@@ -232,6 +232,14 @@ export async function parseProteinWorkbook(
     group.peptideCount = group.peptides.length;
   }
 
+  for (const group of groups.values()) {
+    group.uniquePeptideCount = group.peptides.length;
+    group.top3Sum = [...group.peptides]
+      .sort((left, right) => right.totalArea - left.totalArea)
+      .slice(0, 3)
+      .reduce((sum, peptide) => sum + peptide.totalArea, 0);
+  }
+
   return {
     side,
     summary: {

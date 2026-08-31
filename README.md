@@ -91,6 +91,41 @@ pnpm dev:web
 
 Those commands are monorepo-root scripts. From inside `desktop-app/`, use either `pnpm dev` or the equivalent `pnpm dev:desktop` alias.
 
+## Protein reconciliation policy
+
+HCP Crosswalk treats evidence assessment and final protein reconciliation as separate concepts. Reconciliation uses a bipartite graph: Old and New proteins are nodes, and candidate pairs are edges. This permits zero, one, or multiple accepted equivalence mappings per protein without double-counting proteins in the final outcome totals.
+
+- Exact full-protein sequences are equivalent by definition, even when the detected peptide sets differ. Exact pairs with fewer than three shared detected peptides receive a warning.
+- A non-exact pair with two or more shared detected peptide sequences is provisionally equivalent immediately. An analyst can confirm or override that default.
+- A pair with exactly one shared detected peptide needs analyst reconciliation.
+- A pair with zero shared detected peptides is distinct for reconciliation purposes. BLAST remains supporting evidence but does not establish equivalence by itself.
+- A protein is equivalent when it has at least one accepted pair. It needs reconciliation when it has no accepted pair but at least one pending pair. It becomes unique only when neither an accepted nor a pending pair remains.
+- Many-to-many results are reported as distinct Old equivalent proteins, distinct New equivalent proteins, accepted pair mappings, and connected equivalence components.
+
+Use **Save review** in the pair detail panel to persist a decision immediately. The analyst can mark a pair equivalent, distinct with both proteins unique, distinct with either or both proteins matched elsewhere, or needing reconciliation. An audit note is required when overriding the automatic default or selecting a “matched elsewhere” decision. Every save appends a timestamped audit event; previous entries are never overwritten.
+
+The full Excel export includes final per-protein outcomes, equivalence components, pair decisions, the audit trail, peptide evidence, and BLAST HSPs. `Top3 Sum` is calculated from the three highest deduplicated peptide Total Area values for each protein sequence group.
+
+The **Shared peptides** table filter starts with all comparisons visible. Choose **Equal to** to isolate pairs with exactly 0, 1, 2, or another number of shared detected peptides. Choose **Greater than** to retain pairs above the entered count. Clear the peptide count or select **Reset to all** to remove the filter.
+
+Use the **Reconciliation queue** filter to move directly among exact matches, automatic unique pairs with zero shared peptides, one-shared-peptide pairs needing reconciliation, provisional two-or-more-shared-peptide equivalents, and analyst-completed pairs.
+
+## Using the project on another Windows computer
+
+For normal use without a development environment, build the installer with `pnpm desktop:make`, then copy `desktop-app\out\make\squirrel.windows\x64\HCP-Crosswalk-Setup.exe` to the other computer by OneDrive, a network share, or a USB drive. The installer contains the application and BLAST runtime, so Node, npm, and pnpm are not required on the destination computer. Development builds are not code-signed yet, so Windows may display a publisher or SmartScreen warning.
+
+Git is the preferred way to move the current source and its history between computers. On the other computer, complete the [Windows setup](#windows-setup), then clone and start the project:
+
+```powershell
+cd "$HOME\Documents"
+git clone https://github.com/KevinVandy/hcp-crosswalk.git
+cd hcp-crosswalk
+pnpm install
+pnpm dev:desktop
+```
+
+If the repository already exists on that computer, open a terminal in it and run `git pull`, followed by `pnpm install` and `pnpm dev:desktop`. Saved comparisons are local application data and are not stored in Git. Transfer a comparison with the app's **Project JSON** export and import it on the other computer. Do not copy `node_modules`; `pnpm install` recreates dependencies for the destination computer.
+
 The desktop app downloads the official platform-specific NCBI BLAST+ runtime when packaging. To install it before development:
 
 ```bash

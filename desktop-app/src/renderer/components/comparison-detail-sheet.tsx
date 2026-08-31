@@ -29,8 +29,13 @@ import {
   countSharedDetectedPeptides,
   normalizeComparisonSides,
 } from "@/lib/comparison-view";
-import { reviewStatusLabels } from "@/lib/domain";
-import type { ComparisonRow, ProteinGroup, ReviewStatus } from "@/lib/domain";
+import type {
+  ComparisonRow,
+  PairDisposition,
+  ProteinGroup,
+  ReviewStatus,
+} from "@/lib/domain";
+import { pairDispositionLabels } from "@shared/reconciliation";
 
 function formatNumber(value: number, digits = 0) {
   return value.toLocaleString(undefined, { maximumFractionDigits: digits });
@@ -149,22 +154,43 @@ export function ComparisonDetailSheet({
   row,
   onClose,
   onReview,
+  onReconcile,
   onExportPairFasta,
 }: {
   row?: ComparisonRow;
   onClose: () => void;
   onReview: (id: string, status: ReviewStatus, note: string) => void;
+  onReconcile?: (
+    id: string,
+    disposition: PairDisposition,
+    note: string,
+  ) => Promise<void>;
   onExportPairFasta?: (id: string) => void;
 }) {
   const [draftNote, setDraftNote] = useState("");
-  const [draftStatus, setDraftStatus] = useState<ReviewStatus>("unreviewed");
+  const [draftDisposition, setDraftDisposition] = useState<PairDisposition>(
+    "needs-reconciliation",
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setDraftNote(row?.reviewNote ?? "");
-    setDraftStatus(row?.reviewStatus ?? "unreviewed");
+    setDraftDisposition(
+      row?.reconciliation?.current ??
+        (row?.reviewStatus === "exact-match" ||
+        row?.reviewStatus === "equivalent"
+          ? "accepted-equivalent"
+          : row?.reviewStatus === "unique"
+            ? "rejected-distinct"
+            : "needs-reconciliation"),
+    );
     setSaving(false);
-  }, [row?.id, row?.reviewNote, row?.reviewStatus]);
+  }, [
+    row?.id,
+    row?.reconciliation?.current,
+    row?.reviewNote,
+    row?.reviewStatus,
+  ]);
 
   const sides = row ? normalizeComparisonSides(row) : undefined;
   const sharedPeptides = row?.peptideMetrics.sharedDetectedCount ?? 0;
@@ -417,30 +443,55 @@ export function ComparisonDetailSheet({
                   <div>
                     <p className="text-sm font-semibold">Review decision</p>
                     <p className="text-xs text-muted-foreground">
-                      Exact Match is set automatically when the full sequences
-                      and detected peptide sets are identical. Analyst overrides
-                      remain stored separately from computed evidence.
+                      Exact sequences are equivalent by definition. Two or more
+                      shared detected peptides are provisionally equivalent; one
+                      shared peptide requires analyst reconciliation. Every
+                      saved analyst decision is retained in the audit history.
                     </p>
                   </div>
+                  {row.reconciliation && (
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                      <Badge variant="outline">
+                        Initial:{" "}
+                        {pairDispositionLabels[row.reconciliation.initial]}
+                      </Badge>
+                      <Badge variant="secondary">
+                        Current:{" "}
+                        {pairDispositionLabels[row.reconciliation.current]}
+                      </Badge>
+                      <Badge
+                        variant={
+                          row.reconciliation.confirmed ? "default" : "outline"
+                        }
+                      >
+                        {row.reconciliation.confirmed
+                          ? "Analyst confirmed"
+                          : "Provisional"}
+                      </Badge>
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap gap-2">
                     {(
                       [
-                        "unreviewed",
-                        "exact-match",
-                        "equivalent",
-                        "unique",
-                        "needs-review",
+                        "accepted-equivalent",
+                        "rejected-distinct",
+                        "rejected-old-matched-elsewhere",
+                        "rejected-new-matched-elsewhere",
+                        "rejected-both-matched-elsewhere",
+                        "needs-reconciliation",
                       ] as const
-                    ).map((reviewStatus) => (
+                    ).map((disposition) => (
                       <Button
-                        key={reviewStatus}
+                        key={disposition}
                         size="sm"
                         variant={
-                          draftStatus === reviewStatus ? "default" : "outline"
+                          draftDisposition === disposition
+                            ? "default"
+                            : "outline"
                         }
-                        onClick={() => setDraftStatus(reviewStatus)}
+                        onClick={() => setDraftDisposition(disposition)}
                       >
-                        {reviewStatusLabels[reviewStatus]}
+                        {pairDispositionLabels[disposition]}
                       </Button>
                     ))}
                   </div>
@@ -459,15 +510,62 @@ export function ComparisonDetailSheet({
                   <Button
                     className="mt-3"
                     disabled={saving}
-                    onClick={() => {
+                    onClick={async () => {
                       setSaving(true);
-                      onReview(row.id, draftStatus, draftNote);
-                      setSaving(false);
+                      try {
+                        if (onReconcile) {
+                          await onReconcile(
+                            row.id,
+                            draftDisposition,
+                            draftNote,
+                          );
+                        } else {
+                          const status: ReviewStatus =
+                            draftDisposition === "accepted-equivalent"
+                              ? row.exact
+                                ? "exact-match"
+                                : "equivalent"
+                              : draftDisposition === "needs-reconciliation"
+                                ? "needs-review"
+                                : "unique";
+                          onReview(row.id, status, draftNote);
+                        }
+                      } finally {
+                        setSaving(false);
+                      }
                     }}
                   >
                     {saving && <LoaderCircle className="animate-spin" />}
                     Save review
                   </Button>
+                  {row.reconciliation?.history.length ? (
+                    <div className="mt-5 rounded-xl border bg-muted/20 p-4">
+                      <p className="text-sm font-semibold">Audit history</p>
+                      <div className="mt-3 space-y-3">
+                        {[...row.reconciliation.history]
+                          .reverse()
+                          .map((event) => (
+                            <div key={event.id} className="text-xs leading-5">
+                              <p className="font-medium">
+                                {pairDispositionLabels[event.previous]} →{" "}
+                                {pairDispositionLabels[event.next]}
+                              </p>
+                              <p className="text-muted-foreground">
+                                {new Date(event.timestamp).toLocaleString()} ·{" "}
+                                {event.origin === "analyst"
+                                  ? "Analyst"
+                                  : event.origin}
+                              </p>
+                              {event.note && (
+                                <p className="mt-1 whitespace-pre-wrap">
+                                  {event.note}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </ScrollArea>

@@ -49,6 +49,7 @@ import { balancedSettings } from "@shared/domain";
 import type {
   AnalysisSettings,
   ComparisonProject,
+  PairDisposition,
   StoredComparisonSummary,
 } from "@shared/domain";
 import type { LegacyComparisonProject } from "@shared/domain-v1";
@@ -501,6 +502,29 @@ export function DesktopApp() {
     }, 650);
   };
 
+  const handleReconciliationDecision = async (
+    pairId: string,
+    disposition: PairDisposition,
+    note: string,
+  ) => {
+    if (!activeId || legacyProject) return;
+    setSaveState("saving");
+    try {
+      const updated = await window.hcpCrosswalk.saveReconciliationDecision(
+        activeId,
+        pairId,
+        disposition,
+        note,
+      );
+      setProject(updated);
+      setSaveState("saved");
+      void refreshSummaries();
+    } catch (caught) {
+      setSaveState("error");
+      throw caught;
+    }
+  };
+
   const importProject = async () => {
     try {
       const result = await window.hcpCrosswalk.importProject();
@@ -793,6 +817,7 @@ export function DesktopApp() {
             <ProteinDashboard
               project={project}
               onProjectChange={handleProjectChange}
+              onReconciliationDecision={handleReconciliationDecision}
               onExportJson={() => void exportJson()}
               onNewProject={newComparison}
               exporting={exporting}

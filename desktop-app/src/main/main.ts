@@ -20,6 +20,7 @@ import type {
   AnalysisSettings,
   AnyComparisonProject,
   ComparisonProject,
+  PairDisposition,
 } from "../shared/domain";
 import { deriveCounts, normalizeReviewStatus } from "../shared/domain";
 import type { LegacyComparisonProject } from "../shared/domain-v1";
@@ -37,6 +38,7 @@ import {
   createStoredComparison,
   listStoredComparisons,
   loadStoredComparison,
+  saveReconciliationDecision,
   saveStoredComparison,
   storageDirectory,
 } from "./comparison-store";
@@ -349,6 +351,24 @@ function registerIpc() {
       await saveStoredComparison(input.comparisonId, project);
       return { savedAt: new Date().toISOString() };
     },
+  );
+  ipcMain.handle(
+    ipcChannels.saveReconciliationDecision,
+    async (
+      _event,
+      input: {
+        comparisonId: string;
+        pairId: string;
+        disposition: PairDisposition;
+        note: string;
+      },
+    ) =>
+      saveReconciliationDecision(
+        input.comparisonId,
+        input.pairId,
+        input.disposition,
+        input.note,
+      ),
   );
   ipcMain.handle(ipcChannels.importProject, async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {

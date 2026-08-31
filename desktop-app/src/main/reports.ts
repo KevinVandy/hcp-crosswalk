@@ -3,6 +3,10 @@ import ExcelJS from "exceljs";
 import { normalizeReviewStatus, reviewStatusLabels } from "../shared/domain";
 import type { AnyComparisonProject, ComparisonProject } from "../shared/domain";
 import type { LegacyComparisonProject } from "../shared/domain-v1";
+import {
+  initializeProjectReconciliation,
+  pairDispositionLabels,
+} from "../shared/reconciliation";
 
 function configureSheet(
   sheet: ExcelJS.Worksheet,
@@ -44,6 +48,36 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     ["All pairs: related", project.counts.pairs.related],
     ["All pairs: sequence-related only", project.counts.pairs.sequenceRelated],
     ["All pairs: potentially unique", project.counts.pairs.unique],
+    [
+      "Reconciled Old: equivalent",
+      project.reconciliation?.counts.old.equivalent ?? 0,
+    ],
+    ["Reconciled Old: unique", project.reconciliation?.counts.old.unique ?? 0],
+    [
+      "Old: needs reconciliation",
+      project.reconciliation?.counts.old["needs-reconciliation"] ?? 0,
+    ],
+    [
+      "Reconciled New: equivalent",
+      project.reconciliation?.counts.new.equivalent ?? 0,
+    ],
+    ["Reconciled New: unique", project.reconciliation?.counts.new.unique ?? 0],
+    [
+      "New: needs reconciliation",
+      project.reconciliation?.counts.new["needs-reconciliation"] ?? 0,
+    ],
+    [
+      "Accepted equivalence pairs",
+      project.reconciliation?.counts.acceptedPairs ?? 0,
+    ],
+    [
+      "Equivalence components",
+      project.reconciliation?.counts.equivalenceComponents ?? 0,
+    ],
+    [
+      "Provisional accepted pairs",
+      project.reconciliation?.counts.provisionalAcceptedPairs ?? 0,
+    ],
   ]);
   sheet.getRow(1).font = { bold: true };
   sheet.columns = [{ width: 36 }, { width: 80 }];
@@ -86,6 +120,18 @@ function addProteinCrosswalk(
     { header: "Mapping gate", key: "mappingPass", width: 16 },
     { header: "Review status", key: "reviewStatus", width: 18 },
     { header: "Review note", key: "reviewNote", width: 55 },
+    {
+      header: "Initial reconciliation",
+      key: "initialReconciliation",
+      width: 32,
+    },
+    {
+      header: "Current reconciliation",
+      key: "currentReconciliation",
+      width: 38,
+    },
+    { header: "Analyst confirmed", key: "confirmed", width: 18 },
+    { header: "Decision origin", key: "decisionOrigin", width: 28 },
     { header: "Old sequence", key: "oldSequence", width: 70 },
     { header: "New sequence", key: "newSequence", width: 70 },
   ];
@@ -123,8 +169,118 @@ function addProteinCrosswalk(
       mappingPass: row.mappablePass,
       reviewStatus: reviewStatusLabels[row.reviewStatus],
       reviewNote: row.reviewNote,
+      initialReconciliation: row.reconciliation
+        ? pairDispositionLabels[row.reconciliation.initial]
+        : "",
+      currentReconciliation: row.reconciliation
+        ? pairDispositionLabels[row.reconciliation.current]
+        : "",
+      confirmed: row.reconciliation?.confirmed ?? false,
+      decisionOrigin: row.reconciliation?.origin ?? "",
       oldSequence: row.oldProtein?.sequence ?? "",
       newSequence: row.newProtein?.sequence ?? "",
+    });
+  }
+}
+
+function addFinalProteinOutcomes(
+  workbook: ExcelJS.Workbook,
+  project: ComparisonProject,
+) {
+  const sheet = workbook.addWorksheet("Final Protein Outcomes");
+  configureSheet(sheet, [
+    { header: "Database", key: "side", width: 12 },
+    { header: "Protein ID", key: "proteinId", width: 38 },
+    { header: "Accessions", key: "accessions", width: 32 },
+    { header: "Description", key: "description", width: 60 },
+    { header: "Reconciliation outcome", key: "outcome", width: 26 },
+    { header: "Accepted pair IDs", key: "accepted", width: 60 },
+    { header: "Pending pair IDs", key: "pending", width: 60 },
+    { header: "Equivalent accessions", key: "counterparts", width: 45 },
+    { header: "Unique peptide count", key: "uniquePeptides", width: 22 },
+    { header: "Top3 Sum", key: "top3", width: 18 },
+  ]);
+  const rowsById = new Map(project.rows.map((row) => [row.id, row]));
+  const proteins = new Map(
+    [...project.oldDatabase.proteins, ...project.newDatabase.proteins].map(
+      (protein) => [`${protein.side}:${protein.id}`, protein],
+    ),
+  );
+  for (const outcome of project.reconciliation?.proteins ?? []) {
+    const protein = proteins.get(`${outcome.side}:${outcome.proteinId}`);
+    if (!protein) continue;
+    const counterparts = outcome.acceptedPairIds.flatMap((id) => {
+      const row = rowsById.get(id);
+      const other = outcome.side === "old" ? row?.newProtein : row?.oldProtein;
+      return other?.accessions ?? [];
+    });
+    sheet.addRow({
+      side: outcome.side === "old" ? "Old" : "New",
+      proteinId: outcome.proteinId,
+      accessions: protein.accessions.join("; "),
+      description: protein.descriptions.join("; "),
+      outcome: outcome.outcome,
+      accepted: outcome.acceptedPairIds.join("; "),
+      pending: outcome.pendingPairIds.join("; "),
+      counterparts: [...new Set(counterparts)].join("; "),
+      uniquePeptides: protein.uniquePeptideCount ?? protein.peptideCount,
+      top3:
+        protein.top3Sum ??
+        [...protein.peptides]
+          .sort((left, right) => right.totalArea - left.totalArea)
+          .slice(0, 3)
+          .reduce((sum, peptide) => sum + peptide.totalArea, 0),
+    });
+  }
+}
+
+function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
+  const sheet = workbook.addWorksheet("Audit Trail");
+  configureSheet(sheet, [
+    { header: "Event ID", key: "eventId", width: 42 },
+    { header: "Timestamp", key: "timestamp", width: 26 },
+    { header: "Comparison ID", key: "pairId", width: 42 },
+    { header: "Old accessions", key: "oldAccessions", width: 32 },
+    { header: "New accessions", key: "newAccessions", width: 32 },
+    { header: "Previous", key: "previous", width: 38 },
+    { header: "Next", key: "next", width: 38 },
+    { header: "Origin", key: "origin", width: 18 },
+    { header: "Audit note", key: "note", width: 70 },
+  ]);
+  for (const row of project.rows) {
+    for (const event of row.reconciliation?.history ?? []) {
+      sheet.addRow({
+        eventId: event.id,
+        timestamp: event.timestamp,
+        pairId: row.id,
+        oldAccessions: row.oldProtein?.accessions.join("; ") ?? "",
+        newAccessions: row.newProtein?.accessions.join("; ") ?? "",
+        previous: pairDispositionLabels[event.previous],
+        next: pairDispositionLabels[event.next],
+        origin: event.origin,
+        note: event.note,
+      });
+    }
+  }
+}
+
+function addEquivalenceComponents(
+  workbook: ExcelJS.Workbook,
+  project: ComparisonProject,
+) {
+  const sheet = workbook.addWorksheet("Equivalence Components");
+  configureSheet(sheet, [
+    { header: "Component ID", key: "id", width: 48 },
+    { header: "Old protein IDs", key: "old", width: 70 },
+    { header: "New protein IDs", key: "new", width: 70 },
+    { header: "Accepted pair IDs", key: "pairs", width: 90 },
+  ]);
+  for (const component of project.reconciliation?.components ?? []) {
+    sheet.addRow({
+      id: component.id,
+      old: component.oldProteinIds.join("; "),
+      new: component.newProteinIds.join("; "),
+      pairs: component.pairIds.join("; "),
     });
   }
 }
@@ -326,11 +482,15 @@ export async function writeComparisonWorkbook(
     await writeLegacyWorkbook(project, destination);
     return;
   }
+  project = initializeProjectReconciliation(project);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "HCP Crosswalk";
   workbook.created = new Date(project.createdAt);
   addSummary(workbook, project);
   addProteinCrosswalk(workbook, project);
+  addFinalProteinOutcomes(workbook, project);
+  addEquivalenceComponents(workbook, project);
+  addAuditTrail(workbook, project);
   addPeptideEvidence(workbook, project);
   addBlastHsps(workbook, project);
   addSettings(workbook, project);

@@ -12,6 +12,7 @@ import {
   buildPeptidePairMetrics,
   deriveCounts,
 } from "../shared/domain";
+import { initializeProjectReconciliation } from "../shared/reconciliation";
 import { buildSharedPeptidePairs, pairKey } from "./candidate-pairs";
 import { findCandidateMatches } from "./blast";
 
@@ -182,7 +183,7 @@ export async function compareDatabases(
     createdAt: new Date().toISOString(),
     engine: matches.engine,
     provenance: {
-      algorithmVersion: "2.0",
+      algorithmVersion: "3.0",
       appVersion,
       oldInputSha256: oldDatabase.summary.fileSha256,
       newInputSha256: newDatabase.summary.fileSha256,
@@ -193,7 +194,7 @@ export async function compareDatabases(
     counts: deriveCounts(rows, oldDatabase, newDatabase),
     rows,
   };
-  return project;
+  return initializeProjectReconciliation(project);
 }
 
 export function hasCanonicalPairDuplicates(rows: ComparisonRow[]) {

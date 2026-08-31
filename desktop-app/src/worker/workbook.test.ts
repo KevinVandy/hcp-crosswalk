@@ -47,6 +47,8 @@ describe("Skyline workbook import", () => {
     expect(parsed.summary.proteinsBeforeFilter).toBe(1);
     expect(parsed.summary.proteinsAfterFilter).toBe(1);
     expect(parsed.proteins[0]?.peptideCount).toBe(3);
+    expect(parsed.proteins[0]?.uniquePeptideCount).toBe(3);
+    expect(parsed.proteins[0]?.top3Sum).toBe(750);
     expect(
       parsed.proteins[0]?.peptides.find(
         (peptide) => peptide.sequence === "PEPTIDEK",

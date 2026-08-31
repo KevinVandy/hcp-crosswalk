@@ -113,7 +113,6 @@ import {
   buildNormalizedAlignment,
   compareAssessmentRank,
   compareBestCandidate,
-  defaultSharedPeptideThreshold,
   getNewProteinGroupKey,
   getOldProteinGroupKey,
   normalizeComparisonSides,
@@ -138,12 +137,44 @@ const similarityBucketFilter = constructFilterFn({
     selectedBuckets.length === 0,
 });
 
+type SharedPeptideOperator = "equal" | "greater-than";
+type SharedPeptideFilterValue = {
+  operator: SharedPeptideOperator;
+  value: number;
+};
+
+function normalizeSharedPeptideFilter(
+  value: unknown,
+): SharedPeptideFilterValue | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return { operator: "greater-than", value: Math.max(0, Math.trunc(value)) };
+  }
+  if (!value || typeof value !== "object") return undefined;
+  const candidate = value as Partial<SharedPeptideFilterValue>;
+  if (
+    (candidate.operator !== "equal" && candidate.operator !== "greater-than") ||
+    typeof candidate.value !== "number" ||
+    !Number.isFinite(candidate.value)
+  ) {
+    return undefined;
+  }
+  return {
+    operator: candidate.operator,
+    value: Math.max(0, Math.trunc(candidate.value)),
+  };
+}
+
 const minimumSharedPeptideFilter = constructFilterFn({
-  resolveFilterValue: (value) => Number(value),
-  filter: (_value, threshold: number, row) =>
-    (row.original as ComparisonRow).peptideMetrics.sharedDetectedCount >
-    threshold,
-  autoRemove: (value) => value == null || Number.isNaN(Number(value)),
+  resolveFilterValue: normalizeSharedPeptideFilter,
+  filter: (_value, filter, row) => {
+    if (!filter) return true;
+    const count = (row.original as ComparisonRow).peptideMetrics
+      .sharedDetectedCount;
+    return filter.operator === "equal"
+      ? count === filter.value
+      : count > filter.value;
+  },
+  autoRemove: (value) => !normalizeSharedPeptideFilter(value),
 });
 
 interface ProteinSearchFilterMeta {
@@ -253,6 +284,44 @@ const columnHelper = createColumnHelper<
   ComparisonRow
 >();
 
+const reconciliationQueueOrder = [
+  "exact",
+  "automatic-unique",
+  "needs-reconciliation",
+  "provisional-equivalent",
+  "completed",
+] as const;
+
+type ReconciliationQueue = (typeof reconciliationQueueOrder)[number];
+
+const reconciliationQueueLabels: Record<ReconciliationQueue, string> = {
+  exact: "Exact matches",
+  "automatic-unique": "Automatic unique (0 shared)",
+  "needs-reconciliation": "Needs reconciliation (1 shared)",
+  "provisional-equivalent": "Provisional equivalent (2+ shared)",
+  completed: "Analyst completed",
+};
+
+function reconciliationQueue(row: ComparisonRow): ReconciliationQueue {
+  if (row.reconciliation?.confirmed) return "completed";
+  if (row.exact) return "exact";
+  if (!row.oldProtein || !row.newProtein) return "automatic-unique";
+  if (row.peptideMetrics.sharedDetectedCount === 0) return "automatic-unique";
+  if (
+    row.peptideMetrics.sharedDetectedCount === 1 ||
+    row.reconciliation?.current === "needs-reconciliation"
+  ) {
+    return "needs-reconciliation";
+  }
+  if (
+    !row.reconciliation ||
+    row.reconciliation.current === "accepted-equivalent"
+  ) {
+    return "provisional-equivalent";
+  }
+  return "completed";
+}
+
 const columns = columnHelper.columns([
   columnHelper.display({
     id: "reportSelection",
@@ -282,6 +351,17 @@ const columns = columnHelper.columns([
     filterFn: filterFn_arrHas,
     getUniqueValues: (row) => [row.reviewStatus],
     enableGlobalFilter: false,
+  }),
+  columnHelper.accessor(reconciliationQueue, {
+    id: "reconciliationQueue",
+    header: "Reconciliation queue",
+    filterFn: filterFn_arrHas,
+    getUniqueValues: (row) => [reconciliationQueue(row)],
+    enableSorting: false,
+    enableGrouping: false,
+    enableGlobalFilter: false,
+    enableHiding: false,
+    enablePinning: false,
   }),
   columnHelper.accessor(
     (row) => (row.reviewNote.trim() ? "has-notes" : "no-notes"),
@@ -872,15 +952,16 @@ function MinimumSharedPeptidesFilter({
   column: Column<typeof comparisonFeatures, ComparisonRow, unknown>;
 }) {
   const [open, setOpen] = useState(false);
+  const [draftOperator, setDraftOperator] =
+    useState<SharedPeptideOperator>("equal");
 
   return (
     <table.Subscribe selector={(state) => state.columnFilters}>
       {() => {
         const filterValue = column.getFilterValue();
-        const threshold =
-          typeof filterValue === "number" && Number.isFinite(filterValue)
-            ? filterValue
-            : undefined;
+        const activeFilter = normalizeSharedPeptideFilter(filterValue);
+        const operator = activeFilter?.operator ?? draftOperator;
+        const threshold = activeFilter?.value;
         const clear = () => {
           table.setColumnFilters((filters) =>
             filters.filter((filter) => filter.id !== column.id),
@@ -908,7 +989,7 @@ function MinimumSharedPeptidesFilter({
               <span className="truncate">
                 {threshold == null
                   ? "Shared peptides"
-                  : `Shared peptides > ${threshold}`}
+                  : `Shared peptides ${operator === "equal" ? "=" : ">"} ${threshold}`}
               </span>
               <ChevronsUpDown className="ml-2 text-muted-foreground" />
             </PopoverTrigger>
@@ -918,35 +999,74 @@ function MinimumSharedPeptidesFilter({
                   Shared detected peptide count
                 </p>
                 <p className="text-[11px] leading-4 text-muted-foreground">
-                  Keeps pairs with more than this many distinct unmodified
-                  peptide sequences detected in both database searches. The
-                  default threshold is 1, so pairs with 0 or 1 shared peptide
-                  are hidden.
+                  Filter pairs by the exact number of distinct shared detected
+                  peptide sequences, or require more than a selected number. No
+                  shared-peptide filter is applied by default.
                 </p>
               </div>
-              <div className="space-y-2 p-3">
-                <label
-                  htmlFor="shared-peptide-threshold"
-                  className="text-xs font-medium"
-                >
-                  Show comparisons with more than
-                </label>
-                <Input
-                  id="shared-peptide-threshold"
-                  type="number"
-                  min={0}
-                  step={1}
-                  value={threshold ?? ""}
-                  placeholder="No minimum"
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    column.setFilterValue(
-                      value === ""
-                        ? undefined
-                        : Math.max(0, Math.trunc(Number(value))),
-                    );
-                  }}
-                />
+              <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2 p-3">
+                <div className="space-y-2">
+                  <label className="text-xs font-medium">Comparison</label>
+                  <div
+                    className="flex rounded-lg border bg-muted/30 p-0.5"
+                    role="group"
+                    aria-label="Shared peptide comparison operator"
+                  >
+                    {(
+                      [
+                        ["equal", "Equal to"],
+                        ["greater-than", "Greater than"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <Button
+                        key={value}
+                        type="button"
+                        size="xs"
+                        variant={operator === value ? "default" : "ghost"}
+                        className="flex-1 px-1.5"
+                        aria-pressed={operator === value}
+                        onClick={() => {
+                          setDraftOperator(value);
+                          if (threshold != null) {
+                            column.setFilterValue({
+                              operator: value,
+                              value: threshold,
+                            });
+                          }
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <label
+                    htmlFor="shared-peptide-threshold"
+                    className="text-xs font-medium"
+                  >
+                    Peptides
+                  </label>
+                  <Input
+                    id="shared-peptide-threshold"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={threshold ?? ""}
+                    placeholder="Any"
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      column.setFilterValue(
+                        value === ""
+                          ? undefined
+                          : {
+                              operator,
+                              value: Math.max(0, Math.trunc(Number(value))),
+                            },
+                      );
+                    }}
+                  />
+                </div>
               </div>
               <div className="flex items-center justify-between border-t px-2 py-1.5">
                 <Button
@@ -954,11 +1074,11 @@ function MinimumSharedPeptidesFilter({
                   variant="ghost"
                   size="xs"
                   onClick={() => {
-                    column.setFilterValue(defaultSharedPeptideThreshold);
+                    column.setFilterValue(undefined);
                     setOpen(false);
                   }}
                 >
-                  Reset to &gt; 1
+                  Reset to all
                 </Button>
                 <Button type="button" variant="ghost" size="xs" onClick={clear}>
                   Clear filter
@@ -1361,12 +1481,11 @@ export function ComparisonTable({
     autoResetExpanded: false,
     initialState: {
       grouping: ["oldProtein"],
-      columnFilters: [
-        { id: "peptideMatch", value: defaultSharedPeptideThreshold },
-      ],
+      columnFilters: [],
       columnVisibility: {
         candidateEvidence: false,
         coverage: false,
+        reconciliationQueue: false,
         reviewNotes: false,
       },
       columnPinning: { start: [], end: [] },
@@ -1499,6 +1618,16 @@ export function ComparisonTable({
               searchable={false}
               optionOrder={reviewStatusOrder}
               formatValue={(value) => reviewStatusLabels[value as ReviewStatus]}
+            />
+            <FacetedColumnFilter
+              table={table}
+              column={table.getColumn("reconciliationQueue")!}
+              label="Reconciliation queue"
+              searchable={false}
+              optionOrder={reconciliationQueueOrder}
+              formatValue={(value) =>
+                reconciliationQueueLabels[value as ReconciliationQueue]
+              }
             />
             <FacetedColumnFilter
               table={table}
