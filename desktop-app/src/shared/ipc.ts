@@ -94,6 +94,9 @@ export type DesktopApi = {
   ) => Promise<ComparisonProject>;
   importProject: () => Promise<AnalysisResponse | undefined>;
   exportProjectJson: (project: AnyComparisonProject) => Promise<ExportResponse>;
+  exportProjectReport: (
+    project: AnyComparisonProject,
+  ) => Promise<ExportResponse>;
   exportProjectWorkbook: (
     project: AnyComparisonProject,
     comparisonIds: string[],
@@ -131,6 +134,7 @@ export const ipcChannels = {
   saveWarningAcknowledgement: "comparisons:save-warning-acknowledgement",
   importProject: "comparisons:import",
   exportProjectJson: "comparisons:export-json",
+  exportProjectReport: "comparisons:export-report-xlsx",
   exportProjectWorkbook: "comparisons:export-xlsx",
   exportProjectCsv: "comparisons:export-csv",
   exportProjectPdf: "comparisons:export-pdf",

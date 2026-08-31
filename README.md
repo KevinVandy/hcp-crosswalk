@@ -104,7 +104,13 @@ HCP Crosswalk treats evidence assessment and final protein reconciliation as sep
 
 Use **Save review** in the pair detail panel to persist a decision immediately. The analyst can mark a pair equivalent, distinct with both proteins unique, distinct with either or both proteins matched elsewhere, or needing reconciliation. An audit note is required when overriding the automatic default or selecting a “matched elsewhere” decision. Every save appends a timestamped audit event; previous entries are never overwritten.
 
-The full Excel export includes final per-protein outcomes, equivalence components, pair decisions, the audit trail, peptide evidence, and BLAST HSPs. `Top3 Sum` is calculated from the three highest deduplicated peptide Total Area values for each protein sequence group.
+Use **Excel report** in the application header to export the complete reporting workbook. This is a snapshot of the current project: export it again whenever reconciliation decisions change. The workbook separates original-search results from current reconciled results and contains:
+
+- **Original Search Summary**, plus separate Old/New protein and peptide sheets. These report input rows, proteins before and after filtering, reported protein sequence groups, distinct detected and proteotypic peptide sequences, and protein-peptide evidence records. Protein tables include accessions, names, descriptions, sequence length, detected and proteotypic peptide counts, `Top3 Sum`, `Total Area`, peptide sequences, and full protein sequence.
+- **Reconciled Summary**, **Reconciled Proteins**, **Equivalence Mappings**, and **Equivalence Components**. These report one current outcome for every Old and New protein, accepted mappings (including exact-by-definition, provisional, and analyst-confirmed status), and many-to-many connected components.
+- Detailed **Candidate Pair Details**, **Reconciliation Warnings**, **Audit Trail**, **Pair Peptide Evidence**, **BLAST HSPs**, and **Settings and Provenance** sheets for reproducibility and review.
+
+`Top3 Sum` is calculated from the three highest deduplicated peptide Total Area values for each protein sequence group. The **XLSX** control inside the comparison table remains a separate filtered-table export and only includes the rows currently in that table scope.
 
 The **Shared peptides** table filter starts with all comparisons visible. Choose **Equal to** to isolate pairs with exactly 0, 1, 2, or another number of shared detected peptides. Choose **Greater than** to retain pairs above the entered count. Clear the peptide count or select **Reset to all** to remove the filter.
 

@@ -42,6 +42,8 @@ const api: DesktopApi = {
     }),
   exportProjectJson: (project) =>
     ipcRenderer.invoke(ipcChannels.exportProjectJson, project),
+  exportProjectReport: (project) =>
+    ipcRenderer.invoke(ipcChannels.exportProjectReport, project),
   exportProjectWorkbook: (project, comparisonIds) =>
     ipcRenderer.invoke(ipcChannels.exportProjectWorkbook, {
       project,

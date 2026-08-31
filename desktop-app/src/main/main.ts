@@ -49,7 +49,11 @@ import {
   type DesktopUpdaterRuntime,
 } from "./desktop-updater";
 import { isTrustedRendererNavigation } from "./renderer-navigation";
-import { writeComparisonCsv, writeComparisonTableWorkbook } from "./reports";
+import {
+  writeComparisonCsv,
+  writeComparisonTableWorkbook,
+  writeComparisonWorkbook,
+} from "./reports";
 import { compareDatabases } from "../worker/analysis";
 import { writePdfReport } from "./pdf-report";
 
@@ -483,6 +487,20 @@ function registerIpc() {
       });
       if (result.canceled || !result.filePath) return { canceled: true };
       await writeComparisonTableWorkbook(project, result.filePath);
+      return { canceled: false, path: result.filePath };
+    },
+  );
+  ipcMain.handle(
+    ipcChannels.exportProjectReport,
+    async (_event, unvalidatedProject: AnyComparisonProject) => {
+      const project = validateProject(unvalidatedProject);
+      const result = await dialog.showSaveDialog(mainWindow!, {
+        title: "Export complete HCP Crosswalk report",
+        defaultPath: `hcp-crosswalk-report-${project.createdAt.slice(0, 10)}.xlsx`,
+        filters: [{ name: "Excel workbook", extensions: ["xlsx"] }],
+      });
+      if (result.canceled || !result.filePath) return { canceled: true };
+      await writeComparisonWorkbook(project, result.filePath);
       return { canceled: false, path: result.filePath };
     },
   );

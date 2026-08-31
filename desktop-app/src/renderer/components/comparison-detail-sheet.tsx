@@ -636,7 +636,9 @@ export function ComparisonDetailSheet({
                         }
                       >
                         {row.reconciliation.confirmed
-                          ? "Analyst confirmed"
+                          ? row.reconciliation.origin === "analyst"
+                            ? "Analyst confirmed"
+                            : "Exact by definition"
                           : "Provisional"}
                       </Badge>
                     </div>

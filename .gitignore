@@ -14,6 +14,7 @@ app/data/
 
 desktop-app/.vite/
 desktop-app/out/
+outputs/
 desktop-app/coverage/
 desktop-app/resources/blast/*/bin/
 desktop-app/resources/blast/*.tar.gz

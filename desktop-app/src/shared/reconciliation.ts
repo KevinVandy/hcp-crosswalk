@@ -223,7 +223,7 @@ export function deriveReconciliation(
     (row) => !row.reconciliation?.confirmed,
   ).length;
   counts.analystConfirmedPairs = paired.filter(
-    (row) => row.reconciliation?.confirmed,
+    (row) => row.reconciliation?.origin === "analyst",
   ).length;
   const components = buildComponents(rows);
   counts.equivalenceComponents = components.length;

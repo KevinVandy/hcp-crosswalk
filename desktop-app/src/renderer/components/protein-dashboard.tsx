@@ -6,6 +6,7 @@ import {
   Database,
   Dna,
   FileJson,
+  FileSpreadsheet,
   FlaskConical,
   HardDrive,
   LoaderCircle,
@@ -329,6 +330,7 @@ export function ProteinDashboard({
   onReconciliationDecision,
   onWarningAcknowledgement,
   onExportJson,
+  onExportReport,
   onNewProject,
   exporting,
   saveState,
@@ -347,6 +349,7 @@ export function ProteinDashboard({
   ) => Promise<void>;
   onWarningAcknowledgement?: (warningId: string, note: string) => Promise<void>;
   onExportJson: () => void;
+  onExportReport?: () => void;
   onNewProject: () => void;
   exporting: boolean;
   saveState: "saved" | "saving" | "error";
@@ -573,6 +576,20 @@ export function ProteinDashboard({
               <FileJson />
               Project JSON
             </Button>
+            {onExportReport && (
+              <Button
+                variant="outline"
+                onClick={onExportReport}
+                disabled={exporting}
+              >
+                {exporting ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  <FileSpreadsheet />
+                )}
+                Excel report
+              </Button>
+            )}
           </div>
         </div>
       )}

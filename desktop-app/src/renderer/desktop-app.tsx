@@ -567,6 +567,23 @@ export function DesktopApp() {
     if (!result.canceled) toast.success("Project JSON exported");
   };
 
+  const exportReport = async () => {
+    if (!project) return;
+    setExporting(true);
+    try {
+      const result = await window.hcpCrosswalk.exportProjectReport(
+        legacyProject ?? project,
+      );
+      if (!result.canceled) toast.success("Complete Excel report exported");
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error ? caught.message : "Excel report export failed",
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const exportTable = async (
     format: TableExportFormat,
     scope: { filteredIds: string[]; selectedIds: string[] },
@@ -808,6 +825,21 @@ export function DesktopApp() {
                 >
                   <FileJson /> JSON
                 </Button>
+                {!legacyProject && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={exporting}
+                    onClick={() => void exportReport()}
+                  >
+                    {exporting ? (
+                      <LoaderCircle className="animate-spin" />
+                    ) : (
+                      <FileSpreadsheet />
+                    )}
+                    Excel report
+                  </Button>
+                )}
                 <Separator orientation="vertical" className="mx-1 h-5" />
               </>
             )}
@@ -841,6 +873,7 @@ export function DesktopApp() {
               onReconciliationDecision={handleReconciliationDecision}
               onWarningAcknowledgement={handleWarningAcknowledgement}
               onExportJson={() => void exportJson()}
+              onExportReport={() => void exportReport()}
               onNewProject={newComparison}
               exporting={exporting}
               saveState={saveState}
