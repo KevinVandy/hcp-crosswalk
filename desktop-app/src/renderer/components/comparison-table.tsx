@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   aggregationFn_max,
@@ -126,9 +126,14 @@ import {
 } from "@/lib/similarity-buckets";
 import { cn } from "@/lib/utils";
 import { reviewStatusLabels } from "@/lib/domain";
-import type { ComparisonProject, ComparisonRow } from "@/lib/domain";
+import type {
+  ComparisonProject,
+  ComparisonRow,
+  ProteinReconciliationOutcome,
+} from "@/lib/domain";
 import type { ReviewStatus } from "@/lib/domain";
 import type { TableExportFormat } from "@shared/ipc";
+import { initializeProjectReconciliation } from "@shared/reconciliation";
 import type { SimilarityBucket } from "@/lib/similarity-buckets";
 
 const similarityBucketFilter = constructFilterFn({
@@ -138,6 +143,33 @@ const similarityBucketFilter = constructFilterFn({
   autoRemove: (selectedBuckets: ReadonlyArray<SimilarityBucket>) =>
     selectedBuckets.length === 0,
 });
+
+type ComparisonTableRow = ComparisonRow & {
+  proteinOutcomeFacet?: ProteinReconciliationOutcome[];
+};
+
+const proteinOutcomeFilter = constructFilterFn({
+  resolveDataValue: (value: unknown) =>
+    Array.isArray(value) ? (value as ProteinReconciliationOutcome[]) : [],
+  filter: (
+    outcomes: ProteinReconciliationOutcome[],
+    selected: ReadonlyArray<ProteinReconciliationOutcome>,
+  ) => selected.some((outcome) => outcomes.includes(outcome)),
+  autoRemove: (selected: ReadonlyArray<ProteinReconciliationOutcome>) =>
+    selected.length === 0,
+});
+
+const proteinOutcomeOrder: ProteinReconciliationOutcome[] = [
+  "needs-reconciliation",
+  "equivalent",
+  "unique",
+];
+
+const proteinOutcomeLabels: Record<ProteinReconciliationOutcome, string> = {
+  "needs-reconciliation": "Needs reconciliation",
+  equivalent: "Equivalent",
+  unique: "Unique",
+};
 
 type SharedPeptideOperator = "equal" | "greater-than";
 type SharedPeptideFilterValue = {
@@ -368,6 +400,21 @@ const columns = columnHelper.columns([
     enableHiding: false,
     enablePinning: false,
   }),
+  columnHelper.accessor(
+    (row) => (row as ComparisonTableRow).proteinOutcomeFacet ?? [],
+    {
+      id: "proteinOutcome",
+      header: "Protein outcome",
+      filterFn: proteinOutcomeFilter,
+      getUniqueValues: (row) =>
+        (row as ComparisonTableRow).proteinOutcomeFacet ?? [],
+      enableSorting: false,
+      enableGrouping: false,
+      enableGlobalFilter: false,
+      enableHiding: false,
+      enablePinning: false,
+    },
+  ),
   columnHelper.accessor(
     (row) => (row.reviewNote.trim() ? "has-notes" : "no-notes"),
     {
@@ -1462,6 +1509,7 @@ export function ComparisonTable({
   onReview,
   onExport,
   exporting = false,
+  filterNeedsReconciliationRequest = 0,
 }: {
   project: ComparisonProject;
   onSelect: (row: ComparisonRow) => void;
@@ -1475,13 +1523,48 @@ export function ComparisonTable({
     },
   ) => void;
   exporting?: boolean;
+  filterNeedsReconciliationRequest?: number;
 }) {
   const [sequenceRow, setSequenceRow] = useState<ComparisonRow>();
   const [exportFormat, setExportFormat] = useState<TableExportFormat>("xlsx");
+  const reconciliationProteins = useMemo(
+    () =>
+      project.reconciliation?.proteins ??
+      initializeProjectReconciliation(project).reconciliation!.proteins,
+    [project, project.reconciliation?.proteins],
+  );
+  const proteinOutcomesById = useMemo(
+    () =>
+      new Map(
+        reconciliationProteins.map((protein) => [
+          `${protein.side}:${protein.proteinId}`,
+          protein.outcome,
+        ]),
+      ),
+    [reconciliationProteins],
+  );
+  const tableData = useMemo(
+    () =>
+      project.rows
+        .filter((row) => row.active !== false)
+        .map((row): ComparisonTableRow => {
+          const outcomes = new Set<ProteinReconciliationOutcome>();
+          if (row.oldProtein) {
+            const outcome = proteinOutcomesById.get(`old:${row.oldProtein.id}`);
+            if (outcome) outcomes.add(outcome);
+          }
+          if (row.newProtein) {
+            const outcome = proteinOutcomesById.get(`new:${row.newProtein.id}`);
+            if (outcome) outcomes.add(outcome);
+          }
+          return { ...row, proteinOutcomeFacet: [...outcomes] };
+        }),
+    [project.rows, proteinOutcomesById],
+  );
   const table = useTable({
     features: comparisonFeatures,
     columns,
-    data: project.rows.filter((row) => row.active !== false),
+    data: tableData,
     globalFilterFn: proteinSearchFilters.contains,
     groupedColumnMode: false,
     paginateExpandedRows: false,
@@ -1493,6 +1576,7 @@ export function ComparisonTable({
         candidateEvidence: false,
         coverage: false,
         reconciliationQueue: false,
+        proteinOutcome: false,
         reviewNotes: false,
       },
       columnPinning: { start: [], end: [] },
@@ -1506,6 +1590,14 @@ export function ComparisonTable({
     getRowId: (row) => row.id,
     enableRowSelection: (row) => !row.getIsGrouped(),
   });
+
+  useEffect(() => {
+    if (!filterNeedsReconciliationRequest) return;
+    table.getColumn("proteinOutcome")?.setFilterValue(["needs-reconciliation"]);
+    table.firstPage();
+    // This is an explicit request token; table state changes must not retrigger it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterNeedsReconciliationRequest]);
 
   const exportScope = () => {
     const projectIds = new Set(project.rows.map((row) => row.id));
@@ -1644,8 +1736,18 @@ export function ComparisonTable({
             />
             <FacetedColumnFilter
               table={table}
+              column={table.getColumn("proteinOutcome")!}
+              label="Protein outcome"
+              searchable={false}
+              optionOrder={proteinOutcomeOrder}
+              formatValue={(value) =>
+                proteinOutcomeLabels[value as ProteinReconciliationOutcome]
+              }
+            />
+            <FacetedColumnFilter
+              table={table}
               column={table.getColumn("reconciliationQueue")!}
-              label="Reconciliation queue"
+              label="Pair review queue"
               searchable={false}
               optionOrder={reconciliationQueueOrder}
               formatValue={(value) =>
@@ -2328,7 +2430,11 @@ export function ComparisonTable({
             value={String(table.state.pagination.pageSize)}
             onValueChange={(value) => table.setPageSize(Number(value))}
           >
-            <SelectTrigger size="sm" className="w-16">
+            <SelectTrigger
+              size="sm"
+              className="w-16"
+              aria-label="Rows per page"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">

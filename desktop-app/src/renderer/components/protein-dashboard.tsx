@@ -1,17 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Check,
   CircleAlert,
-  Database,
-  Dna,
   FileJson,
   FileSpreadsheet,
   FlaskConical,
   HardDrive,
   LoaderCircle,
   Settings2,
-  Sparkles,
 } from "lucide-react";
 import {
   Bar,
@@ -50,10 +47,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { applyProjectSettings } from "@/lib/domain";
-import {
-  summarizeDetectedPeptides,
-  summarizeReviewDecisions,
-} from "@/lib/comparison-view";
+import { summarizeDetectedPeptides } from "@/lib/comparison-view";
 import { cn } from "@/lib/utils";
 import type {
   AnalysisSettings,
@@ -84,67 +78,8 @@ const peptideChartConfig = {
   value: { label: "Peptides", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
-const decisionChartConfig = {
-  exactMatch: { label: "Exact Match", color: "#059669" },
-  equivalent: { label: "Equivalent", color: "#0891b2" },
-  unique: { label: "Unique", color: "#e11d48" },
-  pending: { label: "Unreviewed / Needs Review", color: "#64748b" },
-} satisfies ChartConfig;
-
 function formatNumber(value: number, digits = 0) {
   return value.toLocaleString(undefined, { maximumFractionDigits: digits });
-}
-
-function MetricCard({
-  label,
-  tooltip,
-  value,
-  detail,
-  tone,
-}: {
-  label: string;
-  tooltip: string;
-  value: number;
-  detail: string;
-  tone: "slate" | "emerald" | "blue" | "violet";
-}) {
-  const tones = {
-    slate: "bg-slate-900 text-white",
-    emerald: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-    blue: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-    violet: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  };
-  return (
-    <Card className="gap-4">
-      <CardContent className="flex items-start justify-between pt-6">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-            <HelpLabel tooltip={tooltip}>{label}</HelpLabel>
-          </p>
-          <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
-            {formatNumber(value)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
-        </div>
-        <span
-          className={cn(
-            "flex size-9 items-center justify-center rounded-xl",
-            tones[tone],
-          )}
-        >
-          {tone === "slate" ? (
-            <Database className="size-4" />
-          ) : tone === "emerald" ? (
-            <Check className="size-4" />
-          ) : tone === "blue" ? (
-            <Dna className="size-4" />
-          ) : (
-            <Sparkles className="size-4" />
-          )}
-        </span>
-      </CardContent>
-    </Card>
-  );
 }
 
 function ThresholdControl({
@@ -382,6 +317,11 @@ export function ProteinDashboard({
   const [acknowledgingWarningId, setAcknowledgingWarningId] =
     useState<string>();
   const [warningNote, setWarningNote] = useState("");
+  const [
+    needsReconciliationFilterRequest,
+    setNeedsReconciliationFilterRequest,
+  ] = useState(0);
+  const comparisonTableRef = useRef<HTMLDivElement>(null);
   const activeRows = activeComparisonRows(project);
   const selected = activeRows.find((row) => row.id === selectedId);
   const effective = effectiveDatabases(project);
@@ -396,6 +336,18 @@ export function ProteinDashboard({
   const reconciliation =
     project.reconciliation ??
     initializeProjectReconciliation(project).reconciliation!;
+  const initialProteinData = [
+    {
+      label: "Old search",
+      value: project.oldDatabase.summary.proteinsBeforeFilter,
+      fill: "#64748b",
+    },
+    {
+      label: "New search",
+      value: project.newDatabase.summary.proteinsBeforeFilter,
+      fill: "#0ea5e9",
+    },
+  ];
   const chartData = [
     {
       label: "Exact",
@@ -411,23 +363,6 @@ export function ProteinDashboard({
       label: "New only",
       value: project.counts.databasePartition.newOnly,
       fill: "#0ea5e9",
-    },
-  ];
-  const assessmentData = [
-    {
-      label: "Equivalent",
-      value: project.counts.bestOld.likelyEquivalent,
-      fill: "#0891b2",
-    },
-    {
-      label: "Related",
-      value: project.counts.bestOld.related,
-      fill: "#d97706",
-    },
-    {
-      label: "Unique",
-      value: project.counts.bestOld.unique,
-      fill: "#e11d48",
     },
   ];
   const peptideSummary = summarizeDetectedPeptides(
@@ -456,30 +391,25 @@ export function ProteinDashboard({
       fill: "#8b5cf6",
     },
   ];
-  const reviewSummary = summarizeReviewDecisions(activeRows);
-  const reviewSummaryData = [
-    {
-      label: "Exact/Equiv",
-      exactMatch: reviewSummary.exactMatch,
-      equivalent: reviewSummary.equivalent,
-      unique: 0,
-      pending: 0,
-    },
-    {
-      label: "Unique",
-      exactMatch: 0,
-      equivalent: 0,
-      unique: reviewSummary.unique,
-      pending: 0,
-    },
-    {
-      label: "Unreviewed",
-      exactMatch: 0,
-      equivalent: 0,
-      unique: 0,
-      pending: reviewSummary.unreviewed + reviewSummary.needsReview,
-    },
-  ];
+  const needsReconciliationProteins = reconciliation.proteins.filter(
+    (protein) => protein.outcome === "needs-reconciliation",
+  );
+  const needsReconciliationProteinIds = new Set(
+    needsReconciliationProteins.map(
+      (protein) => `${protein.side}:${protein.proteinId}`,
+    ),
+  );
+  const affectedPairCount = activeRows.filter(
+    (row) =>
+      (row.oldProtein &&
+        needsReconciliationProteinIds.has(`old:${row.oldProtein.id}`)) ||
+      (row.newProtein &&
+        needsReconciliationProteinIds.has(`new:${row.newProtein.id}`)),
+  ).length;
+  const oldNeedsReconciliation =
+    reconciliation.counts.old["needs-reconciliation"];
+  const newNeedsReconciliation =
+    reconciliation.counts.new["needs-reconciliation"];
 
   const updateSettings = (settings: AnalysisSettings) =>
     onProjectChange(
@@ -676,39 +606,59 @@ export function ProteinDashboard({
         </Alert>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Accepted mappings"
-          tooltip="Accepted Old/New equivalence edges. Exact sequences are accepted automatically; pairs with two or more shared detected peptides are accepted provisionally until an analyst confirms or overrides them."
-          value={reconciliation.counts.acceptedPairs}
-          detail={`${reconciliation.counts.provisionalAcceptedPairs.toLocaleString()} provisional · ${reconciliation.counts.equivalenceComponents.toLocaleString()} components`}
-          tone="slate"
-        />
-        <MetricCard
-          label="Old equivalent"
-          tooltip="Distinct Old proteins with at least one accepted equivalence mapping. A protein is counted once even when it participates in multiple accepted mappings."
-          value={reconciliation.counts.old.equivalent}
-          detail={`${reconciliation.counts.old.unique.toLocaleString()} unique · ${reconciliation.counts.old["needs-reconciliation"].toLocaleString()} need reconciliation`}
-          tone="emerald"
-        />
-        <MetricCard
-          label="New equivalent"
-          tooltip="Distinct New proteins with at least one accepted equivalence mapping. This count remains independent from the Old count in many-to-many components."
-          value={reconciliation.counts.new.equivalent}
-          detail={`${reconciliation.counts.new.unique.toLocaleString()} unique · ${reconciliation.counts.new["needs-reconciliation"].toLocaleString()} need reconciliation`}
-          tone="blue"
-        />
-        <MetricCard
-          label="Needs reconciliation"
-          tooltip="Proteins with no accepted equivalence mapping and at least one candidate pair still needing an analyst decision. A protein becomes unique only after no accepted or pending pair remains."
-          value={
-            reconciliation.counts.old["needs-reconciliation"] +
-            reconciliation.counts.new["needs-reconciliation"]
-          }
-          detail="Old and New proteins combined"
-          tone="violet"
-        />
-      </div>
+      <Card
+        className={cn(
+          "gap-3",
+          needsReconciliationProteins.length
+            ? "border-violet-400/50 bg-violet-500/5"
+            : "border-emerald-400/50 bg-emerald-500/5",
+        )}
+      >
+        <CardContent className="flex flex-col justify-between gap-4 pt-6 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-xs font-semibold tracking-[0.14em] text-foreground/75 uppercase">
+              Reconciliation work remaining
+            </p>
+            <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <p className="text-3xl font-semibold tracking-tight tabular-nums">
+                {needsReconciliationProteins.length.toLocaleString()}
+              </p>
+              <p className="text-sm font-semibold">
+                protein group
+                {needsReconciliationProteins.length === 1
+                  ? " needs"
+                  : "s need"}{" "}
+                reconciliation
+              </p>
+            </div>
+            <p className="mt-1 text-xs text-foreground/75">
+              {oldNeedsReconciliation.toLocaleString()} Old ·{" "}
+              {newNeedsReconciliation.toLocaleString()} New ·{" "}
+              {affectedPairCount.toLocaleString()} affected comparison pair
+              {affectedPairCount === 1 ? "" : "s"}
+            </p>
+          </div>
+          {needsReconciliationProteins.length ? (
+            <Button
+              type="button"
+              className="shrink-0"
+              onClick={() => {
+                setNeedsReconciliationFilterRequest((request) => request + 1);
+                comparisonTableRef.current?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                });
+              }}
+            >
+              Show affected proteins and pairs
+            </Button>
+          ) : (
+            <Badge className="shrink-0 bg-emerald-700 text-white">
+              <Check /> Reconciliation complete
+            </Badge>
+          )}
+        </CardContent>
+      </Card>
 
       {reconciliation.warnings.length > 0 ? (
         <Alert className="mt-4 border-amber-300/60 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
@@ -847,16 +797,73 @@ export function ProteinDashboard({
         </Card>
       )}
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card className="gap-4">
           <CardHeader>
             <CardTitle>
-              <HelpLabel tooltip="This chart partitions complete protein sequences before approximate matching. Old only and New only mean no exact full-sequence match was detected; those records can still have a close candidate in the other database.">
+              <HelpLabel tooltip="Counts search-reported protein accessions with identified evidence before HCP Crosswalk applies its minimum-peptide filter, reconciliation, or analyst exclusions. These original-search totals remain stable as the analysis changes.">
+                Proteins initially detected
+              </HelpLabel>
+            </CardTitle>
+            <CardDescription>
+              Search-reported proteins before HCP Crosswalk filtering.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ChartContainer
+              config={proteinChartConfig}
+              className="aspect-auto h-[220px] w-full"
+            >
+              <BarChart
+                data={initialProteinData}
+                margin={{ top: 22, left: 0, right: 6 }}
+              >
+                <CartesianGrid vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tickLine={false}
+                  axisLine={false}
+                  interval={0}
+                  fontSize={11}
+                />
+                <YAxis hide />
+                <ChartTooltip
+                  cursor={false}
+                  content={<ChartTooltipContent hideLabel />}
+                />
+                <Bar dataKey="value" radius={[5, 5, 0, 0]}>
+                  <LabelList
+                    dataKey="value"
+                    position="top"
+                    offset={8}
+                    formatter={(value) =>
+                      typeof value === "number" ? formatNumber(value) : value
+                    }
+                    className="fill-foreground text-[11px] font-semibold tabular-nums"
+                  />
+                </Bar>
+              </BarChart>
+            </ChartContainer>
+            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
+              <span>
+                Retained after initial peptide filtering:{" "}
+                {project.oldDatabase.summary.proteinsAfterFilter.toLocaleString()}{" "}
+                Old ·{" "}
+                {project.newDatabase.summary.proteinsAfterFilter.toLocaleString()}{" "}
+                New
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="gap-4">
+          <CardHeader>
+            <CardTitle>
+              <HelpLabel tooltip="This chart partitions the proteins currently included after filtering and analyst exclusions. Old only and New only mean no exact full-sequence match was detected; those records can still have a close candidate in the other database.">
                 Database partition
               </HelpLabel>
             </CardTitle>
             <CardDescription>
-              Full-sequence identity before approximate matching.
+              Currently included proteins by exact full-sequence identity.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -901,68 +908,15 @@ export function ProteinDashboard({
             </div>
           </CardContent>
         </Card>
-        <Card className="gap-4">
+        <Card className="gap-4 md:col-span-2 xl:col-span-1">
           <CardHeader>
             <CardTitle>
-              <HelpLabel tooltip="This chart counts the best retained New candidate for each Old protein, so lower-ranked alternates do not inflate the biological summary. Sensitivity settings can reclassify pairs, while BLAST HSPs and candidate origins remain fixed.">
-                Best crosswalk assessment
+              <HelpLabel tooltip="This chart compares distinct unmodified peptide sequences currently included after analyst exclusions. A peptide assigned to multiple proteins within one search is counted once, and unique means that sequence was not detected anywhere in the other search.">
+                Current peptide summary
               </HelpLabel>
             </CardTitle>
             <CardDescription>
-              Classification under the current evidence thresholds.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ChartContainer
-              config={proteinChartConfig}
-              className="aspect-auto h-[220px] w-full"
-            >
-              <BarChart
-                data={assessmentData}
-                margin={{ top: 22, left: 0, right: 6 }}
-              >
-                <CartesianGrid vertical={false} />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                <YAxis hide />
-                <ChartTooltip
-                  cursor={false}
-                  content={<ChartTooltipContent hideLabel />}
-                />
-                <Bar dataKey="value" radius={[5, 5, 0, 0]}>
-                  <LabelList
-                    dataKey="value"
-                    position="top"
-                    offset={8}
-                    formatter={(value) =>
-                      typeof value === "number" ? formatNumber(value) : value
-                    }
-                    className="fill-foreground text-[11px] font-semibold tabular-nums"
-                  />
-                </Bar>
-              </BarChart>
-            </ChartContainer>
-            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
-              <HelpLabel tooltip="The selected BLAST HSP chain passes identity and Old/New coverage thresholds, and at least the configured number and containment of peptides were detected in both searches.">
-                Equivalent
-              </HelpLabel>
-              <HelpLabel tooltip="At least one unmodified peptide sequence was experimentally detected for both records, but the stricter Likely equivalent sequence and shared-containment gates do not all pass.">
-                Related
-              </HelpLabel>
-              <HelpLabel tooltip="No shared detection, sequence gate, or mapping gate supports the best retained candidate. This raises investigation priority but does not prove a novel HCP.">
-                Unique
-              </HelpLabel>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="gap-4">
-          <CardHeader>
-            <CardTitle>
-              <HelpLabel tooltip="This chart compares distinct unmodified peptide sequences identified in the retained Old and New protein sets. A peptide assigned to multiple proteins within one search is counted once, and unique means that sequence was not detected anywhere in the other search.">
-                Peptide summary
-              </HelpLabel>
-            </CardTitle>
-            <CardDescription>
-              Observed peptide evidence across both database searches.
+              Included peptide evidence across both database searches.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -1016,119 +970,6 @@ export function ProteinDashboard({
             </div>
           </CardContent>
         </Card>
-        <Card className="gap-4">
-          <CardHeader>
-            <CardTitle>
-              <HelpLabel tooltip="This chart summarizes analyst decisions across candidate-pair rows. Exact Match and Equivalent are stacked to show accepted crosswalks, while the pending bar combines Unreviewed and Needs Review rows only when they have at least one shared detected peptide.">
-                Reviewed decisions summary
-              </HelpLabel>
-            </CardTitle>
-            <CardDescription>
-              Automatic and analyst-set crosswalk decisions.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ChartContainer
-              config={decisionChartConfig}
-              className="aspect-auto h-[220px] w-full"
-            >
-              <BarChart
-                data={reviewSummaryData}
-                margin={{ top: 22, left: 0, right: 6 }}
-              >
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tickLine={false}
-                  axisLine={false}
-                  interval={0}
-                  fontSize={11}
-                />
-                <YAxis hide />
-                <ChartTooltip
-                  cursor={false}
-                  content={<ChartTooltipContent />}
-                />
-                <Bar
-                  dataKey="exactMatch"
-                  stackId="decision"
-                  fill="var(--color-exactMatch)"
-                >
-                  <LabelList
-                    dataKey="exactMatch"
-                    position="center"
-                    formatter={(value) =>
-                      typeof value === "number" && value > 0
-                        ? formatNumber(value)
-                        : ""
-                    }
-                    className="fill-white text-[10px] font-semibold tabular-nums"
-                  />
-                </Bar>
-                <Bar
-                  dataKey="equivalent"
-                  stackId="decision"
-                  fill="var(--color-equivalent)"
-                >
-                  <LabelList
-                    dataKey="equivalent"
-                    position="center"
-                    formatter={(value) =>
-                      typeof value === "number" && value > 0
-                        ? formatNumber(value)
-                        : ""
-                    }
-                    className="fill-white text-[10px] font-semibold tabular-nums"
-                  />
-                </Bar>
-                <Bar
-                  dataKey="unique"
-                  stackId="decision"
-                  fill="var(--color-unique)"
-                >
-                  <LabelList
-                    dataKey="unique"
-                    position="center"
-                    formatter={(value) =>
-                      typeof value === "number" && value > 0
-                        ? formatNumber(value)
-                        : ""
-                    }
-                    className="fill-white text-[10px] font-semibold tabular-nums"
-                  />
-                </Bar>
-                <Bar
-                  dataKey="pending"
-                  stackId="decision"
-                  fill="var(--color-pending)"
-                  radius={[5, 5, 0, 0]}
-                >
-                  <LabelList
-                    dataKey="pending"
-                    position="center"
-                    formatter={(value) =>
-                      typeof value === "number" && value > 0
-                        ? formatNumber(value)
-                        : ""
-                    }
-                    className="fill-white text-[10px] font-semibold tabular-nums"
-                  />
-                </Bar>
-              </BarChart>
-            </ChartContainer>
-            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
-              <HelpLabel tooltip="Exact Match is assigned automatically when both complete protein sequences and their detected peptide sets are identical. Equivalent is assigned automatically when non-identical proteins share more than five detected peptides with 100% containment, or when an analyst selects it.">
-                Exact/Equivalent
-              </HelpLabel>
-              <HelpLabel tooltip="Unique records the analyst conclusion that the Old and New candidates should not be treated as the same protein entity. It is a review decision and remains separate from the computed sequence assessment.">
-                Unique
-              </HelpLabel>
-              <HelpLabel tooltip="This bar combines untouched Unreviewed rows with rows explicitly marked Needs Review, excluding pairs with zero shared detected peptides. It represents peptide-supported candidates that still require a final analyst decision.">
-                Unreviewed
-              </HelpLabel>
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
       <ExclusionPanel
@@ -1136,7 +977,10 @@ export function ProteinDashboard({
         onRestore={legacyReadOnly ? undefined : restoreEvidence}
       />
 
-      <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div
+        ref={comparisonTableRef}
+        className="mt-4 scroll-mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]"
+      >
         <div className="min-w-0 space-y-3">
           <ComparisonTable
             project={project}
@@ -1145,6 +989,7 @@ export function ProteinDashboard({
             onReview={legacyReadOnly ? undefined : review}
             onExport={legacyReadOnly ? undefined : onExportTable}
             exporting={exporting}
+            filterNeedsReconciliationRequest={needsReconciliationFilterRequest}
           />
         </div>
         {legacyReadOnly ? (

@@ -115,7 +115,11 @@ Use **Excel report** in the application header to export the complete reporting 
 
 The **Shared peptides** table filter starts with all comparisons visible. Choose **Equal to** to isolate pairs with exactly 0, 1, 2, or another number of shared detected peptides. Choose **Greater than** to retain pairs above the entered count. Clear the peptide count or select **Reset to all** to remove the filter.
 
-Use the **Reconciliation queue** filter to move directly among exact matches, automatic unique pairs with zero shared peptides, one-shared-peptide pairs needing reconciliation, provisional two-or-more-shared-peptide equivalents, and analyst-completed pairs.
+Use the **Pair review queue** filter to move directly among exact matches, automatic unique pairs with zero shared peptides, one-shared-peptide pairs needing reconciliation, provisional two-or-more-shared-peptide equivalents, and analyst-completed pairs. The separate **Protein outcome** filter finds every displayed pair involving a protein whose final outcome is equivalent, unique, or needs reconciliation.
+
+The dashboard begins with an actionable **Reconciliation work remaining** card. Its count is the number of protein groups—not candidate pairs—that still need analyst reconciliation; the Old/New split and affected-pair count explain the scope. Choose **Show affected proteins and pairs** to apply the Protein outcome filter and jump to the table. The evidence charts now show **Proteins initially detected** first, followed by the current post-filter **Database partition** and **Current peptide summary**. The initial protein chart intentionally reports the imported searches before minimum-peptide filtering or analyst exclusions.
+
+At the bottom of the comparison table, choose 25, 50, or 100 rows per page and use **Previous** and **Next** to move through the filtered results. Changing filters, grouping, or rows per page returns to the first valid page; ordinary table updates no longer reset the page after **Next** is selected.
 
 ### Analyst evidence exclusions
 

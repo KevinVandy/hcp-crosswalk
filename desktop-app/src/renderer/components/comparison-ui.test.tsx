@@ -228,6 +228,53 @@ function project(rows: ComparisonRow[]): ComparisonProject {
 }
 
 describe("comparison table grouping", () => {
+  it("advances and returns pages at 25, 50, and 100 rows per page", async () => {
+    const rows = Array.from({ length: 101 }, (_, index) => {
+      const suffix = String(index).padStart(3, "0");
+      return comparison(
+        `page-${suffix}`,
+        protein("old", `OLD-PAGE-${suffix}`, "ABCDE"),
+        protein("new", `NEW-PAGE-${suffix}`, "ABCDE"),
+        "exact",
+        100,
+      );
+    });
+    render(<ComparisonTable project={project(rows)} onSelect={vi.fn()} />);
+
+    for (const [size, pageCount] of [
+      [25, 5],
+      [50, 3],
+      [100, 2],
+    ] as const) {
+      if (size !== 25) {
+        fireEvent.click(
+          screen.getByRole("combobox", { name: "Rows per page" }),
+        );
+        const option = screen.getByRole("option", { name: String(size) });
+        fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+        fireEvent.click(option);
+      }
+      await waitFor(() =>
+        expect(screen.getByText(`Page 1 of ${pageCount}`)).toBeTruthy(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      await waitFor(() =>
+        expect(screen.getByText(`Page 2 of ${pageCount}`)).toBeTruthy(),
+      );
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "Previous",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+      await waitFor(() =>
+        expect(screen.getByText(`Page 1 of ${pageCount}`)).toBeTruthy(),
+      );
+    }
+  }, 20_000);
+
   it("marks and reopens the last inspected comparison", () => {
     const oldProtein = protein("old", "OLD-LAST", "ABCDE");
     const newProtein = protein("new", "NEW-LAST", "ABCDE");
@@ -297,7 +344,10 @@ describe("comparison table grouping", () => {
     ).toContain("Shared peptides");
     expect(screen.queryByText("Shared detected peptide count")).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Filter by Reconciliation queue" }),
+      screen.getByRole("button", { name: "Filter by Pair review queue" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Filter by Protein outcome" }),
     ).toBeTruthy();
 
     fireEvent.click(
@@ -875,7 +925,7 @@ describe("dashboard summaries", () => {
     expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
   });
 
-  it("headlines graph reconciliation counts and keeps evidence summaries", () => {
+  it("shows actionable reconciliation work and the three evidence charts", async () => {
     const oldProtein = protein("old", "OLD-1", "ABCDE");
     const rows = [0, 1, 2].map((sharedDetectedCount) => {
       const row = comparison(
@@ -903,21 +953,36 @@ describe("dashboard summaries", () => {
       />,
     );
 
-    const candidateCard = screen
-      .getByText("Accepted mappings")
+    const workCard = screen
+      .getByText("Reconciliation work remaining")
       .closest('[data-slot="card"]');
-    expect(candidateCard?.textContent).toContain("Accepted mappings1");
-    expect(candidateCard?.textContent).toContain("1 provisional");
-    expect(screen.getByText("Old equivalent")).toBeTruthy();
-    expect(screen.getByText("New equivalent")).toBeTruthy();
-    expect(screen.getByText("Needs reconciliation")).toBeTruthy();
+    expect(workCard?.querySelector(".text-3xl")?.textContent).toBe("1");
+    expect(workCard?.textContent).toContain(
+      "protein group needs reconciliation",
+    );
+    expect(workCard?.textContent).toContain("1 affected comparison pair");
+    expect(screen.getByText("Proteins initially detected")).toBeTruthy();
+    expect(screen.getByText("Database partition")).toBeTruthy();
     expect(screen.queryByText("Sequence only")).toBeNull();
-    expect(screen.getByText("Peptide summary")).toBeTruthy();
-    expect(screen.getByText("Reviewed decisions summary")).toBeTruthy();
+    expect(screen.getByText("Current peptide summary")).toBeTruthy();
+    expect(screen.queryByText("Best crosswalk assessment")).toBeNull();
+    expect(screen.queryByText("Reviewed decisions summary")).toBeNull();
     expect(screen.getAllByText("Old total").length).toBeGreaterThan(0);
     expect(screen.getAllByText("New total").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Old unique").length).toBeGreaterThan(0);
     expect(screen.getAllByText("New unique").length).toBeGreaterThan(0);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show affected proteins and pairs",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Filter by Protein outcome" })
+          .textContent,
+      ).toContain("1"),
+    );
   });
 
   it("opens warning pairs and records an evidence-warning acknowledgement", () => {
