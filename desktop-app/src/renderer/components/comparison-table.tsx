@@ -640,7 +640,7 @@ function ColumnVisibilityMenu({ table }: { table: ComparisonTableInstance }) {
       <PopoverContent className="w-80 p-2" align="end">
         <div className="border-b px-2 pb-2">
           <p className="text-xs font-semibold">Columns</p>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">
+          <p className="mt-0.5 text-[0.68rem] text-muted-foreground">
             Choose which columns are visible and where they stay pinned.
           </p>
         </div>
@@ -906,7 +906,7 @@ function FacetedColumnFilter<TValue>({
                         >
                           {formatValue(value)}
                         </span>
-                        <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                        <span className="font-mono text-[0.68rem] text-muted-foreground tabular-nums">
                           {count.toLocaleString()}
                         </span>
                       </button>
@@ -920,7 +920,7 @@ function FacetedColumnFilter<TValue>({
                 </div>
               </div>
               <div className="flex shrink-0 items-center justify-between border-t bg-popover px-2 py-1.5">
-                <span className="text-[10px] text-muted-foreground">
+                <span className="text-[0.68rem] text-muted-foreground">
                   {matchingOptions.length > 100
                     ? `First 100 of ${matchingOptions.length.toLocaleString()}`
                     : `${matchingOptions.length.toLocaleString()} option${matchingOptions.length === 1 ? "" : "s"}`}
@@ -1000,7 +1000,7 @@ function MinimumSharedPeptidesFilter({
                 <p className="text-xs font-semibold">
                   Shared detected peptide count
                 </p>
-                <p className="text-[11px] leading-4 text-muted-foreground">
+                <p className="text-[0.72rem] leading-4 text-muted-foreground">
                   Filter pairs by the exact number of distinct shared detected
                   peptide sequences, or require more than a selected number. No
                   shared-peptide filter is applied by default.
@@ -1206,7 +1206,7 @@ function GroupingToolbar({ table }: { table: ComparisonTableInstance }) {
         </Button>
       )}
       {!grouping.length && (
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-[0.68rem] text-muted-foreground">
           Comparisons are ungrouped.
         </span>
       )}
@@ -1300,7 +1300,7 @@ function SortingToolbar({ table }: { table: ComparisonTableInstance }) {
                 <ArrowUp className="size-3" />
               )}
               <span>{label}</span>
-              <span className="font-mono text-[9px] text-muted-foreground">
+              <span className="font-mono text-[0.68rem] text-muted-foreground">
                 {index + 1}
               </span>
             </button>
@@ -1387,7 +1387,7 @@ function SortingToolbar({ table }: { table: ComparisonTableInstance }) {
         </Button>
       )}
       {!sorting.length && (
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-[0.68rem] text-muted-foreground">
           Rows keep their source order.
         </span>
       )}
@@ -1419,14 +1419,14 @@ function CoverageCell({ row }: { row: ComparisonRow }) {
   const sides = normalizeComparisonSides(row);
   return (
     <div className="ml-auto w-28 space-y-1">
-      <div className="flex items-center gap-2 text-[9px] text-muted-foreground">
+      <div className="flex items-center gap-2 text-[0.7rem] font-medium text-foreground/75">
         <span className="w-7">Old</span>
         <Progress value={sides.oldCoverage ?? 0} className="h-1 flex-1" />
         <span className="w-8 text-right tabular-nums">
           {formatNumber(sides.oldCoverage ?? 0)}%
         </span>
       </div>
-      <div className="flex items-center gap-2 text-[9px] text-muted-foreground">
+      <div className="flex items-center gap-2 text-[0.7rem] font-medium text-foreground/75">
         <span className="w-7">New</span>
         <Progress value={sides.newCoverage ?? 0} className="h-1 flex-1" />
         <span className="w-8 text-right tabular-nums">
@@ -1444,7 +1444,7 @@ function PeptideMatchCell({ row }: { row: ComparisonRow }) {
         {row.peptideMetrics.sharedDetectedCount} shared ·{" "}
         {formatNumber(row.peptideMetrics.sharedContainmentPercent, 1)}%
       </p>
-      <p className="mt-0.5 text-[9px] text-muted-foreground">
+      <p className="mt-0.5 text-[0.72rem] font-medium text-foreground/75">
         {row.peptideMetrics.oldDetectedCount} Old ·{" "}
         {row.peptideMetrics.newDetectedCount} New
       </p>
@@ -1728,11 +1728,11 @@ export function ComparisonTable({
                 "No New candidate"}
             </p>
             {!lastInspectedIsFilteredIn ? (
-              <p className="mt-0.5 text-[10px] text-sky-800 dark:text-sky-200">
+              <p className="mt-0.5 text-[0.68rem] text-sky-900 dark:text-sky-100">
                 This pair is outside the active table filters.
               </p>
             ) : !lastInspectedIsOnPage ? (
-              <p className="mt-0.5 text-[10px] text-sky-800 dark:text-sky-200">
+              <p className="mt-0.5 text-[0.68rem] text-sky-900 dark:text-sky-100">
                 This pair is outside the current page or inside a collapsed
                 group.
               </p>
@@ -1805,7 +1805,7 @@ export function ComparisonTable({
                             )}
                             {header.column.getIsSorted() &&
                               table.state.sorting.length > 1 && (
-                                <span className="font-mono text-[9px] text-muted-foreground">
+                                <span className="font-mono text-[0.68rem] text-muted-foreground">
                                   {header.column.getSortIndex() + 1}
                                 </span>
                               )}
@@ -1877,9 +1877,9 @@ export function ComparisonTable({
                     tableRow.depth > 0 &&
                       "animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-out motion-reduce:animate-none",
                     isLastInspected &&
-                      "bg-sky-50/90 hover:bg-sky-100/90 [&>td:first-child]:border-l-4 [&>td:first-child]:border-l-sky-500 dark:bg-sky-950/35 dark:hover:bg-sky-950/50",
+                      "bg-sky-200/90 ring-2 ring-inset ring-sky-500 hover:bg-sky-300/90 [&>td:first-child]:border-l-4 [&>td:first-child]:border-l-sky-700 dark:bg-sky-900/70 dark:ring-sky-400 dark:hover:bg-sky-800/80",
                     containsLastInspected &&
-                      "bg-sky-50/70 hover:bg-sky-100/80 dark:bg-sky-950/25 dark:hover:bg-sky-950/40",
+                      "bg-sky-100/90 ring-1 ring-inset ring-sky-400 hover:bg-sky-200/90 dark:bg-sky-950/60 dark:ring-sky-600 dark:hover:bg-sky-900/70",
                   )}
                   onClick={() => {
                     if (grouped) {
@@ -1958,21 +1958,21 @@ export function ComparisonTable({
                                 <ChevronRight />
                               )}
                             </Button>
-                            <span className="font-mono text-[10px] text-muted-foreground">
+                            <span className="font-mono text-xs font-semibold text-foreground/80">
                               ({candidateCount.toLocaleString()})
                             </span>
                           </>
                         )}
                         <ClassificationBadge row={comparison} />
                         {isLastInspected && (
-                          <Badge className="bg-sky-600 text-[9px] text-white hover:bg-sky-600">
+                          <Badge className="bg-sky-700 text-[0.68rem] text-white hover:bg-sky-700">
                             Last inspected
                           </Badge>
                         )}
                         {containsLastInspected && (
                           <Badge
                             variant="outline"
-                            className="border-sky-500 text-[9px] text-sky-800 dark:text-sky-200"
+                            className="border-sky-600 text-[0.68rem] font-semibold text-sky-900 dark:text-sky-100"
                           >
                             Contains last inspected
                           </Badge>
@@ -2062,7 +2062,7 @@ export function ComparisonTable({
                             className="mt-0.5 max-w-52 text-xs text-muted-foreground"
                           />
                           {grouped && (
-                            <p className="mt-1 text-[9px] text-muted-foreground">
+                            <p className="mt-1 text-[0.7rem] font-medium text-foreground/70">
                               {groupingLabels[
                                 tableRow.groupingColumnId ?? ""
                               ] ?? "Group"}{" "}
@@ -2122,7 +2122,7 @@ export function ComparisonTable({
                         className="mt-0.5 max-w-52 text-xs text-muted-foreground"
                       />
                       {grouped && (
-                        <p className="mt-1 text-[9px] text-primary">
+                        <p className="mt-1 text-[0.7rem] font-medium text-primary">
                           Best candidate under current sort
                         </p>
                       )}
@@ -2178,13 +2178,13 @@ export function ComparisonTable({
                         pinnedSurface,
                       )}
                     >
-                      <p className="text-[10px]">
+                      <p className="text-[0.68rem]">
                         {comparison.metrics?.hsps.length ?? 0} HSP
                         {(comparison.metrics?.hsps.length ?? 0) === 1
                           ? ""
                           : "s"}
                       </p>
-                      <p className="mt-0.5 max-w-36 text-[9px] text-muted-foreground">
+                      <p className="mt-0.5 max-w-36 text-[0.7rem] text-foreground/70">
                         {comparison.exact
                           ? "Exact full sequence"
                           : comparison.candidateBasis

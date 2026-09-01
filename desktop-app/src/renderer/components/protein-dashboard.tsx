@@ -24,6 +24,7 @@ import {
 
 import { ComparisonDetailSheet } from "@/components/comparison-detail-sheet";
 import { ComparisonTable } from "@/components/comparison-table";
+import { DisplaySettings } from "@/components/display-settings";
 import { HelpLabel } from "@/components/help-tooltip";
 import { ModeToggle } from "@/components/mode-toggle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -577,6 +578,7 @@ export function ProteinDashboard({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <DisplaySettings />
             <ModeToggle />
             <Button variant="outline" onClick={onNewProject}>
               New comparison

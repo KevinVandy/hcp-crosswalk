@@ -22,6 +22,7 @@ import { toast } from "sonner";
 
 import { HelpLabel } from "@/components/help-tooltip";
 import { DesktopUpdateButton } from "@/components/desktop-update-button";
+import { DisplaySettings } from "@/components/display-settings";
 import { ModeToggle } from "@/components/mode-toggle";
 import { ProteinDashboard } from "@/components/protein-dashboard";
 import { TruncatedText } from "@/components/truncated-text";
@@ -692,7 +693,7 @@ export function DesktopApp() {
               <Plus /> New comparison
             </Button>
           </div>
-          <div className="px-3 pb-2 text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+          <div className="px-3 pb-2 text-[0.68rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
             Recent comparisons
           </div>
           <nav className="min-h-0 flex-1 overflow-y-auto px-2">
@@ -710,10 +711,10 @@ export function DesktopApp() {
                 <span className="block truncate text-xs font-medium">
                   {summary.oldFileName}
                 </span>
-                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                <span className="mt-0.5 block truncate text-[0.72rem] text-muted-foreground">
                   vs {summary.newFileName}
                 </span>
-                <span className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                <span className="mt-1.5 flex items-center gap-1 text-[0.68rem] text-muted-foreground">
                   <Clock3 className="size-3" /> {formatDate(summary.updatedAt)}{" "}
                   ·{" "}
                   {"databasePartition" in summary.counts
@@ -753,7 +754,7 @@ export function DesktopApp() {
       <section className="flex min-w-0 flex-1 flex-col">
         <header
           className={cn(
-            "drag-region flex h-13 shrink-0 items-center justify-between gap-4 border-b bg-background/95 px-4",
+            "drag-region flex min-h-13 shrink-0 items-center justify-between gap-4 border-b bg-background/95 px-4 py-1.5",
             diagnostics?.platform === "darwin" && !sidebarOpen && "pl-20",
           )}
         >
@@ -793,7 +794,7 @@ export function DesktopApp() {
                 className="text-sm font-medium"
               />
               {project && (
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-[0.68rem] text-muted-foreground">
                   {project.rows.length.toLocaleString()} sequence groups ·{" "}
                   {project.engine.name}
                 </p>
@@ -843,6 +844,7 @@ export function DesktopApp() {
                 <Separator orientation="vertical" className="mx-1 h-5" />
               </>
             )}
+            <DisplaySettings />
             <ModeToggle />
           </div>
         </header>
@@ -894,7 +896,7 @@ export function DesktopApp() {
           )}
         </div>
 
-        <footer className="flex h-7 shrink-0 items-center justify-between border-t bg-background px-3 text-[10px] text-muted-foreground">
+        <footer className="flex min-h-7 shrink-0 items-center justify-between border-t bg-background px-3 py-1 text-[0.68rem] text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <HardDrive className="size-3" /> Local-only workspace
           </span>

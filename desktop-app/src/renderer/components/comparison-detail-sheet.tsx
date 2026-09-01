@@ -60,11 +60,11 @@ function ProteinRecordCard({
       }
     >
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        <p className="text-xs font-semibold tracking-[0.12em] text-foreground/70 uppercase">
           {label}
         </p>
         {protein && (
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="outline" className="text-xs">
             {protein.length.toLocaleString()} aa
           </Badge>
         )}
@@ -396,7 +396,7 @@ export function ComparisonDetailSheet({
                       key={metric.label}
                       className="rounded-xl border bg-muted/30 p-3"
                     >
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs font-medium text-foreground/70">
                         <HelpLabel tooltip={metric.tooltip}>
                           {metric.label}
                         </HelpLabel>
@@ -404,7 +404,7 @@ export function ComparisonDetailSheet({
                       <p className="mt-1 text-lg font-semibold tabular-nums">
                         {metric.value}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-muted-foreground">
+                      <p className="mt-0.5 text-xs text-foreground/70">
                         {metric.detail}
                       </p>
                     </div>
@@ -509,7 +509,7 @@ export function ComparisonDetailSheet({
                                         <Badge variant="outline">Current</Badge>
                                       )}
                                     </div>
-                                    <p className="mt-1 text-[11px] text-muted-foreground">
+                                    <p className="mt-1 text-xs text-foreground/70">
                                       {candidate.peptideMetrics.sharedDetectedCount.toLocaleString()}{" "}
                                       shared peptide
                                       {candidate.peptideMetrics

@@ -120,6 +120,8 @@ When reviewing a one-shared-peptide pair, open **Inspect** and use **All candida
 
 After the pair detail panel closes, the table marks that row as **Last inspected** and keeps a notice above the table with the Old/New accessions and a **Reopen** button. If filters, pagination, or a collapsed group hide the row, the notice remains visible and explains why the marked pair is outside the current view. The marker moves when another pair is inspected, clears when a different comparison project opens, and is navigation-only—it does not change reconciliation, audit history, or exports.
 
+Use the **Display settings** (text-size icon) in the application header to choose **Compact** (95%), **Comfortable** (105%, the default), or **Large** (115%) interface text and spacing. The preference is saved locally on each computer and is not stored in comparison projects. Important table evidence and inspection-panel metadata use a larger minimum text size and higher-contrast secondary color; the **Last inspected** pair also uses a stronger blue background and outline when the pointer is not hovering over it.
+
 The **Active reconciliation warnings** banner opens a **Warning pairs** list. **Open pair** navigates directly to the affected comparison. A “matched elsewhere” decision conflict clears automatically when the pair is corrected. An exact-sequence/low-shared-peptide evidence warning can be cleared with **Acknowledge** only after entering an audit note. Acknowledgements are preserved in the project, shown in the pair audit area, and included in the Excel **Audit Trail**; the banner changes to **No active reconciliation warnings** when all current warnings have been corrected or acknowledged.
 
 ## Using the project on another Windows computer
