@@ -10,7 +10,7 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight } from "lucide-react";
 
 import { HelpLabel } from "@/components/help-tooltip";
 import { Badge } from "@/components/ui/badge";
@@ -215,11 +215,13 @@ function SequenceContext({
   tone,
   protein,
   evidence,
+  onExcludeEvidence,
 }: {
   label: string;
   tone: "old" | "new";
   protein?: ProteinGroup;
   evidence: PeptideEvidence[];
+  onExcludeEvidence?: (peptide: PeptideEvidence) => void;
 }) {
   if (!protein || !evidence.length) {
     return (
@@ -246,11 +248,24 @@ function SequenceContext({
           const suffix = protein.sequence.slice(peptide.end, peptide.end + 10);
           return (
             <div key={peptide.key}>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-                <span>
-                  Position {peptide.start}–{peptide.end}
-                </span>
-                <span>Area {formatNumber(peptide.totalArea)}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.7rem] text-muted-foreground">
+                  <span>
+                    Position {peptide.start}–{peptide.end}
+                  </span>
+                  <span>Area {formatNumber(peptide.totalArea)}</span>
+                </div>
+                {onExcludeEvidence && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="text-destructive"
+                    onClick={() => onExcludeEvidence(peptide)}
+                  >
+                    <Ban /> Exclude evidence
+                  </Button>
+                )}
               </div>
               <p className="mt-1 overflow-x-auto rounded-md bg-background px-2 py-1.5 font-mono text-xs whitespace-nowrap">
                 <span className="text-muted-foreground">{prefix}</span>
@@ -278,7 +293,17 @@ function SequenceContext({
   );
 }
 
-export function PeptideEvidenceTable({ row }: { row: ComparisonRow }) {
+export function PeptideEvidenceTable({
+  row,
+  onExcludeEvidence,
+}: {
+  row: ComparisonRow;
+  onExcludeEvidence?: (
+    side: "old" | "new",
+    protein: ProteinGroup,
+    peptide: PeptideEvidence,
+  ) => void;
+}) {
   const { oldProtein, newProtein } = normalizeComparisonSides(row);
   const data = buildPeptideCrosswalk(oldProtein, newProtein);
   const table = useTable({
@@ -369,12 +394,24 @@ export function PeptideEvidenceTable({ row }: { row: ComparisonRow }) {
                           tone="old"
                           protein={oldProtein}
                           evidence={tableRow.original.oldEvidence}
+                          onExcludeEvidence={
+                            oldProtein && onExcludeEvidence
+                              ? (peptide) =>
+                                  onExcludeEvidence("old", oldProtein, peptide)
+                              : undefined
+                          }
                         />
                         <SequenceContext
                           label="New sequence context"
                           tone="new"
                           protein={newProtein}
                           evidence={tableRow.original.newEvidence}
+                          onExcludeEvidence={
+                            newProtein && onExcludeEvidence
+                              ? (peptide) =>
+                                  onExcludeEvidence("new", newProtein, peptide)
+                              : undefined
+                          }
                         />
                       </div>
                     </TableCell>

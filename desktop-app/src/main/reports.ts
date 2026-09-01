@@ -7,6 +7,12 @@ import {
   initializeProjectReconciliation,
   pairDispositionLabels,
 } from "../shared/reconciliation";
+import {
+  activeComparisonRows,
+  effectiveDatabases,
+  exclusionReasonLabels,
+  projectWithEffectiveExclusions,
+} from "../shared/exclusions";
 
 const reportColors = {
   navy: "17365D",
@@ -137,6 +143,22 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     [
       "Reconciled Summary",
       "Current protein outcomes and equivalence-mapping counts at export time.",
+    ],
+    [
+      "Exclusion Summary",
+      "Imported and currently included protein and peptide counts after analyst exclusions.",
+    ],
+    [
+      "Excluded Proteins",
+      "Protein-group exclusions and their current audit status.",
+    ],
+    [
+      "Excluded Peptides",
+      "Peptide-evidence exclusions and their effect on protein retention.",
+    ],
+    [
+      "Exclusion Audit Log",
+      "Every exclusion and restoration with reason, note, time, and affected pairs.",
     ],
     [
       "Reconciled Proteins",
@@ -278,6 +300,7 @@ function addReconciledSummary(
     { header: "Definition", key: "definition", width: 90 },
   ]);
   const counts = project.reconciliation!.counts;
+  const effective = effectiveDatabases(project);
   const rows: Array<
     [
       string,
@@ -289,9 +312,10 @@ function addReconciledSummary(
   > = [
     [
       "Total reported proteins",
-      project.oldDatabase.proteins.length,
-      project.newDatabase.proteins.length,
-      project.oldDatabase.proteins.length + project.newDatabase.proteins.length,
+      effective.oldDatabase.proteins.length,
+      effective.newDatabase.proteins.length,
+      effective.oldDatabase.proteins.length +
+        effective.newDatabase.proteins.length,
       "Every retained protein sequence group receives exactly one current outcome.",
     ],
     [
@@ -402,7 +426,7 @@ function addEquivalenceMappings(
     { header: "New coverage %", key: "newCoverage", width: 18 },
     { header: "Analyst note", key: "note", width: 65 },
   ]);
-  for (const row of project.rows.filter(
+  for (const row of activeComparisonRows(project).filter(
     (candidate) => candidate.reconciliation?.current === "accepted-equivalent",
   )) {
     sheet.addRow({
@@ -528,6 +552,8 @@ function addProteinCrosswalk(
   const sheet = workbook.addWorksheet(sheetName);
   const columns: Partial<ExcelJS.Column>[] = [
     { header: "Comparison ID", key: "id", width: 42 },
+    { header: "Active in analysis", key: "active", width: 18 },
+    { header: "Inactive reason", key: "inactiveReason", width: 28 },
     { header: "Assessment", key: "assessment", width: 22 },
     { header: "Candidate basis", key: "basis", width: 42 },
     { header: "Old accessions", key: "oldAccessions", width: 28 },
@@ -570,6 +596,7 @@ function addProteinCrosswalk(
     },
     { header: "Analyst confirmed", key: "confirmed", width: 18 },
     { header: "Decision origin", key: "decisionOrigin", width: 28 },
+    { header: "Reconfirmation required", key: "reconfirmation", width: 24 },
     { header: "Old sequence", key: "oldSequence", width: 70 },
     { header: "New sequence", key: "newSequence", width: 70 },
   ];
@@ -577,6 +604,8 @@ function addProteinCrosswalk(
   for (const row of project.rows) {
     sheet.addRow({
       id: row.id,
+      active: row.active !== false,
+      inactiveReason: row.inactiveReason ?? null,
       assessment: row.classification,
       basis: joinOrNull(row.candidateBasis),
       oldAccessions: row.oldProtein?.accessions.join("; ") ?? null,
@@ -615,6 +644,7 @@ function addProteinCrosswalk(
         : "",
       confirmed: row.reconciliation?.confirmed ?? false,
       decisionOrigin: row.reconciliation?.origin ?? null,
+      reconfirmation: row.reconciliation?.requiresReconfirmation ?? false,
       oldSequence: row.oldProtein?.sequence ?? null,
       newSequence: row.newProtein?.sequence ?? null,
     });
@@ -646,8 +676,9 @@ function addFinalProteinOutcomes(
     { header: "Total Area", key: "totalArea", width: 18 },
   ]);
   const rowsById = new Map(project.rows.map((row) => [row.id, row]));
+  const effective = effectiveDatabases(project);
   const proteins = new Map(
-    [...project.oldDatabase.proteins, ...project.newDatabase.proteins].map(
+    [...effective.oldDatabase.proteins, ...effective.newDatabase.proteins].map(
       (protein) => [`${protein.side}:${protein.id}`, protein],
     ),
   );
@@ -853,7 +884,7 @@ function addPeptideEvidence(
     { header: "New areas", key: "newAreas", width: 28 },
   ];
   configureSheet(sheet, columns);
-  for (const row of project.rows) {
+  for (const row of activeComparisonRows(project)) {
     const oldEvidence = evidenceBySequence(row.oldProtein);
     const newEvidence = evidenceBySequence(row.newProtein);
     const sequences = new Set([...oldEvidence.keys(), ...newEvidence.keys()]);
@@ -907,7 +938,7 @@ function addBlastHsps(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     { header: "New aligned", key: "newAligned", width: 70 },
   ];
   configureSheet(sheet, columns);
-  for (const row of project.rows) {
+  for (const row of activeComparisonRows(project)) {
     for (const hsp of row.metrics?.hsps ?? []) {
       sheet.addRow({
         id: row.id,
@@ -1038,6 +1069,201 @@ async function writeLegacyWorkbook(
   await workbook.xlsx.writeFile(destination);
 }
 
+function addExclusionSheets(
+  workbook: ExcelJS.Workbook,
+  project: ComparisonProject,
+) {
+  const records = project.exclusions?.records ?? [];
+  const effective = effectiveDatabases(project);
+  const summary = workbook.addWorksheet("Exclusion Summary");
+  configureSheet(summary, [
+    { header: "Metric", key: "metric", width: 40 },
+    { header: "Old search", key: "old", width: 18 },
+    { header: "New search", key: "new", width: 18 },
+    { header: "Definition", key: "definition", width: 90 },
+  ]);
+  const active = records.filter((record) => record.active);
+  const sideCount = (
+    side: "old" | "new",
+    targetType: "protein-group" | "peptide-evidence",
+  ) =>
+    active.filter(
+      (record) => record.side === side && record.targetType === targetType,
+    ).length;
+  summary.addRows([
+    {
+      metric: "Originally imported protein groups",
+      old: project.oldDatabase.proteins.length,
+      new: project.newDatabase.proteins.length,
+      definition:
+        "Protein sequence groups retained at initial import before analyst exclusions.",
+    },
+    {
+      metric: "Currently included protein groups",
+      old: effective.oldDatabase.proteins.length,
+      new: effective.newDatabase.proteins.length,
+      definition:
+        "Protein groups contributing to current analysis and reconciliation after exclusions and the minimum-peptide rule.",
+    },
+    {
+      metric: "Originally imported distinct peptides",
+      old: distinctPeptideCount(project.oldDatabase),
+      new: distinctPeptideCount(project.newDatabase),
+      definition:
+        "Distinct unmodified detected peptide sequences in the retained imported data.",
+    },
+    {
+      metric: "Currently included distinct peptides",
+      old: distinctPeptideCount(effective.oldDatabase),
+      new: distinctPeptideCount(effective.newDatabase),
+      definition:
+        "Distinct peptide sequences contributing to the effective analysis.",
+    },
+    {
+      metric: "Active protein-group exclusions",
+      old: sideCount("old", "protein-group"),
+      new: sideCount("new", "protein-group"),
+      definition:
+        "Direct analyst exclusions of complete protein sequence groups.",
+    },
+    {
+      metric: "Active peptide-evidence exclusions",
+      old: sideCount("old", "peptide-evidence"),
+      new: sideCount("new", "peptide-evidence"),
+      definition:
+        "Individual search-side peptide evidence records currently excluded.",
+    },
+  ]);
+
+  const proteins = workbook.addWorksheet("Excluded Proteins");
+  configureSheet(proteins, [
+    { header: "Exclusion ID", key: "id", width: 40 },
+    { header: "Status", key: "status", width: 12 },
+    { header: "Search", key: "side", width: 10 },
+    { header: "Protein group ID", key: "proteinId", width: 38 },
+    { header: "Accessions", key: "accessions", width: 42 },
+    { header: "Reason", key: "reason", width: 30 },
+    { header: "Excluded at", key: "createdAt", width: 24 },
+    { header: "Audit note", key: "note", width: 70 },
+    { header: "Restored at", key: "restoredAt", width: 24 },
+    { header: "Restoration note", key: "restorationNote", width: 70 },
+    { header: "Affected pair IDs", key: "pairs", width: 70 },
+  ]);
+  for (const record of records.filter(
+    (entry) => entry.targetType === "protein-group",
+  )) {
+    proteins.addRow({
+      id: record.id,
+      status: record.active ? "Excluded" : "Restored",
+      side: record.side === "old" ? "Old" : "New",
+      proteinId: record.proteinId,
+      accessions: joinOrNull(record.proteinAccessions),
+      reason: exclusionReasonLabels[record.reason],
+      createdAt: record.createdAt,
+      note: record.note,
+      restoredAt: record.restoredAt ?? null,
+      restorationNote: record.restorationNote ?? null,
+      pairs: joinOrNull(record.affectedPairIds),
+    });
+  }
+
+  const peptides = workbook.addWorksheet("Excluded Peptides");
+  configureSheet(peptides, [
+    { header: "Exclusion ID", key: "id", width: 40 },
+    { header: "Status", key: "status", width: 12 },
+    { header: "Search", key: "side", width: 10 },
+    { header: "Protein group ID", key: "proteinId", width: 38 },
+    { header: "Accessions", key: "accessions", width: 42 },
+    { header: "Peptide", key: "peptide", width: 30 },
+    { header: "Modified peptide", key: "modifiedPeptide", width: 42 },
+    { header: "Peptide evidence key", key: "peptideKey", width: 38 },
+    { header: "Start", key: "start", width: 12 },
+    { header: "End", key: "end", width: 12 },
+    { header: "Total Area", key: "area", width: 18 },
+    { header: "Reason", key: "reason", width: 30 },
+    { header: "Resulting peptide count", key: "count", width: 24 },
+    { header: "Protein removed", key: "removed", width: 18 },
+    { header: "Excluded at", key: "createdAt", width: 24 },
+    { header: "Audit note", key: "note", width: 70 },
+    { header: "Restored at", key: "restoredAt", width: 24 },
+    { header: "Restoration note", key: "restorationNote", width: 70 },
+    { header: "Affected pair IDs", key: "pairs", width: 70 },
+  ]);
+  for (const record of records.filter(
+    (entry) => entry.targetType === "peptide-evidence",
+  )) {
+    peptides.addRow({
+      id: record.id,
+      status: record.active ? "Excluded" : "Restored",
+      side: record.side === "old" ? "Old" : "New",
+      proteinId: record.proteinId,
+      accessions: joinOrNull(record.proteinAccessions),
+      peptide: record.peptideSequence,
+      modifiedPeptide: record.peptideModifiedSequence,
+      peptideKey: record.peptideKey,
+      start: record.peptideStart,
+      end: record.peptideEnd,
+      area: record.peptideTotalArea,
+      reason: exclusionReasonLabels[record.reason],
+      count: record.resultingPeptideCount,
+      removed: record.proteinRemoved ? "Yes" : "No",
+      createdAt: record.createdAt,
+      note: record.note,
+      restoredAt: record.restoredAt ?? null,
+      restorationNote: record.restorationNote ?? null,
+      pairs: joinOrNull(record.affectedPairIds),
+    });
+  }
+
+  const audit = workbook.addWorksheet("Exclusion Audit Log");
+  configureSheet(audit, [
+    { header: "Timestamp", key: "timestamp", width: 24 },
+    { header: "Event", key: "event", width: 14 },
+    { header: "Exclusion ID", key: "id", width: 40 },
+    { header: "Target", key: "target", width: 20 },
+    { header: "Search", key: "side", width: 10 },
+    { header: "Accessions", key: "accessions", width: 42 },
+    { header: "Peptide", key: "peptide", width: 30 },
+    { header: "Reason", key: "reason", width: 30 },
+    { header: "Audit note", key: "note", width: 80 },
+    { header: "Affected pair IDs", key: "pairs", width: 70 },
+  ]);
+  for (const record of records) {
+    audit.addRow({
+      timestamp: record.createdAt,
+      event: "Excluded",
+      id: record.id,
+      target:
+        record.targetType === "protein-group"
+          ? "Protein group"
+          : "Peptide evidence",
+      side: record.side === "old" ? "Old" : "New",
+      accessions: joinOrNull(record.proteinAccessions),
+      peptide: record.peptideSequence ?? null,
+      reason: exclusionReasonLabels[record.reason],
+      note: record.note,
+      pairs: joinOrNull(record.affectedPairIds),
+    });
+    if (record.restoredAt) {
+      audit.addRow({
+        timestamp: record.restoredAt,
+        event: "Restored",
+        id: record.id,
+        target:
+          record.targetType === "protein-group"
+            ? "Protein group"
+            : "Peptide evidence",
+        side: record.side === "old" ? "Old" : "New",
+        accessions: joinOrNull(record.proteinAccessions),
+        peptide: record.peptideSequence ?? null,
+        reason: exclusionReasonLabels[record.reason],
+        note: record.restorationNote,
+        pairs: joinOrNull(record.affectedPairIds),
+      });
+    }
+  }
+}
+
 export async function writeComparisonWorkbook(
   project: AnyComparisonProject,
   destination: string,
@@ -1046,7 +1272,9 @@ export async function writeComparisonWorkbook(
     await writeLegacyWorkbook(project, destination);
     return;
   }
-  project = initializeProjectReconciliation(project);
+  project = projectWithEffectiveExclusions(
+    initializeProjectReconciliation(project),
+  );
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "HCP Crosswalk";
   workbook.created = new Date(project.createdAt);
@@ -1057,6 +1285,7 @@ export async function writeComparisonWorkbook(
   addSearchProteinSheet(workbook, project, "new");
   addSearchPeptideSheet(workbook, project, "old");
   addSearchPeptideSheet(workbook, project, "new");
+  addExclusionSheets(workbook, project);
   addReconciledSummary(workbook, project);
   addFinalProteinOutcomes(workbook, project);
   addEquivalenceMappings(workbook, project);

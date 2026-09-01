@@ -108,6 +108,7 @@ function outcomeCounts(): Record<ProteinReconciliationOutcome, number> {
 function buildComponents(rows: ComparisonRow[]): EquivalenceComponent[] {
   const accepted = rows.filter(
     (row) =>
+      row.active !== false &&
       row.oldProtein &&
       row.newProtein &&
       row.reconciliation?.current === acceptedDisposition,
@@ -166,7 +167,9 @@ export function deriveReconciliation(
   newProteinIds: string[],
   warningAcknowledgements: WarningAcknowledgement[] = [],
 ): ReconciliationProjection {
-  const paired = rows.filter((row) => row.oldProtein && row.newProtein);
+  const paired = rows.filter(
+    (row) => row.active !== false && row.oldProtein && row.newProtein,
+  );
   const incident = new Map<string, ComparisonRow[]>();
   const addIncident = (side: DatabaseSide, id: string, row: ComparisonRow) => {
     const key = `${side}:${id}`;
@@ -237,7 +240,7 @@ export function deriveReconciliation(
   for (const row of paired) {
     if (row.exact && row.peptideMetrics.sharedDetectedCount < 3) {
       warnings.push({
-        id: `exact-low-shared-peptides:${row.id}`,
+        id: `exact-low-shared-peptides:${row.id}:${row.peptideMetrics.sharedDetectedCount}`,
         code: "exact-low-shared-peptides",
         pairId: row.id,
         message: `Exact sequence match has only ${row.peptideMetrics.sharedDetectedCount} shared detected peptide(s).`,
@@ -297,13 +300,19 @@ export function initializeProjectReconciliation(
   project: ComparisonProject,
 ): ComparisonProject {
   const rows = project.rows.map(initializePairReconciliation);
+  const oldProteinIds =
+    project.exclusions?.includedProteinIds.old ??
+    project.oldDatabase.proteins.map((protein) => protein.id);
+  const newProteinIds =
+    project.exclusions?.includedProteinIds.new ??
+    project.newDatabase.proteins.map((protein) => protein.id);
   return {
     ...project,
     rows,
     reconciliation: deriveReconciliation(
       rows,
-      project.oldDatabase.proteins.map((protein) => protein.id),
-      project.newDatabase.proteins.map((protein) => protein.id),
+      oldProteinIds,
+      newProteinIds,
       project.warningAcknowledgements,
     ),
   };
@@ -372,6 +381,10 @@ export function applyReconciliationDecision(
             confirmed: true,
             note: trimmedNote,
             history: [...entry.reconciliation!.history, event],
+            requiresReconfirmation: false,
+            supersededDisposition: undefined,
+            evidenceChangedAt: undefined,
+            evidenceChangeExclusionId: undefined,
           },
         }
       : entry,

@@ -51,6 +51,7 @@ import type {
   AnalysisSettings,
   ComparisonProject,
   PairDisposition,
+  ExclusionRequest,
   StoredComparisonSummary,
 } from "@shared/domain";
 import type { LegacyComparisonProject } from "@shared/domain-v1";
@@ -547,6 +548,44 @@ export function DesktopApp() {
     }
   };
 
+  const handleExclusion = async (request: ExclusionRequest) => {
+    if (!activeId || legacyProject) return;
+    setSaveState("saving");
+    try {
+      const updated = await window.hcpCrosswalk.saveExclusion(
+        activeId,
+        request,
+      );
+      setProject(updated);
+      setSaveState("saved");
+      void refreshSummaries();
+    } catch (caught) {
+      setSaveState("error");
+      throw caught;
+    }
+  };
+
+  const handleExclusionRestoration = async (
+    exclusionId: string,
+    note: string,
+  ) => {
+    if (!activeId || legacyProject) return;
+    setSaveState("saving");
+    try {
+      const updated = await window.hcpCrosswalk.restoreExclusion(
+        activeId,
+        exclusionId,
+        note,
+      );
+      setProject(updated);
+      setSaveState("saved");
+      void refreshSummaries();
+    } catch (caught) {
+      setSaveState("error");
+      throw caught;
+    }
+  };
+
   const importProject = async () => {
     try {
       const result = await window.hcpCrosswalk.importProject();
@@ -795,8 +834,10 @@ export function DesktopApp() {
               />
               {project && (
                 <p className="text-[0.68rem] text-muted-foreground">
-                  {project.rows.length.toLocaleString()} sequence groups ·{" "}
-                  {project.engine.name}
+                  {project.rows
+                    .filter((row) => row.active !== false)
+                    .length.toLocaleString()}{" "}
+                  active rows · {project.engine.name}
                 </p>
               )}
             </div>
@@ -874,6 +915,8 @@ export function DesktopApp() {
               onProjectChange={handleProjectChange}
               onReconciliationDecision={handleReconciliationDecision}
               onWarningAcknowledgement={handleWarningAcknowledgement}
+              onExclusion={handleExclusion}
+              onExclusionRestoration={handleExclusionRestoration}
               onExportJson={() => void exportJson()}
               onExportReport={() => void exportReport()}
               onNewProject={newComparison}

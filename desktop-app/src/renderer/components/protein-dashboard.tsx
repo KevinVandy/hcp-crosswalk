@@ -25,6 +25,7 @@ import {
 import { ComparisonDetailSheet } from "@/components/comparison-detail-sheet";
 import { ComparisonTable } from "@/components/comparison-table";
 import { DisplaySettings } from "@/components/display-settings";
+import { ExclusionPanel } from "@/components/exclusion-panel";
 import { HelpLabel } from "@/components/help-tooltip";
 import { ModeToggle } from "@/components/mode-toggle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -57,6 +58,7 @@ import { cn } from "@/lib/utils";
 import type {
   AnalysisSettings,
   ComparisonProject,
+  ExclusionRequest,
   PairDisposition,
   ReviewStatus,
 } from "@/lib/domain";
@@ -65,6 +67,13 @@ import {
   applyReconciliationDecision,
   initializeProjectReconciliation,
 } from "@shared/reconciliation";
+import {
+  activeComparisonRows,
+  applyExclusion,
+  effectiveDatabases,
+  projectWithEffectiveExclusions,
+  restoreExclusion,
+} from "@shared/exclusions";
 import type { TableExportFormat } from "@shared/ipc";
 
 const proteinChartConfig = {
@@ -330,6 +339,8 @@ export function ProteinDashboard({
   onProjectChange,
   onReconciliationDecision,
   onWarningAcknowledgement,
+  onExclusion,
+  onExclusionRestoration,
   onExportJson,
   onExportReport,
   onNewProject,
@@ -349,6 +360,8 @@ export function ProteinDashboard({
     note: string,
   ) => Promise<void>;
   onWarningAcknowledgement?: (warningId: string, note: string) => Promise<void>;
+  onExclusion?: (request: ExclusionRequest) => Promise<void>;
+  onExclusionRestoration?: (exclusionId: string, note: string) => Promise<void>;
   onExportJson: () => void;
   onExportReport?: () => void;
   onNewProject: () => void;
@@ -369,7 +382,9 @@ export function ProteinDashboard({
   const [acknowledgingWarningId, setAcknowledgingWarningId] =
     useState<string>();
   const [warningNote, setWarningNote] = useState("");
-  const selected = project.rows.find((row) => row.id === selectedId);
+  const activeRows = activeComparisonRows(project);
+  const selected = activeRows.find((row) => row.id === selectedId);
+  const effective = effectiveDatabases(project);
   useEffect(() => {
     setSelectedId(undefined);
     setLastInspectedId(undefined);
@@ -416,8 +431,8 @@ export function ProteinDashboard({
     },
   ];
   const peptideSummary = summarizeDetectedPeptides(
-    project.oldDatabase.proteins,
-    project.newDatabase.proteins,
+    effective.oldDatabase.proteins,
+    effective.newDatabase.proteins,
   );
   const peptideSummaryData = [
     {
@@ -441,7 +456,7 @@ export function ProteinDashboard({
       fill: "#8b5cf6",
     },
   ];
-  const reviewSummary = summarizeReviewDecisions(project.rows);
+  const reviewSummary = summarizeReviewDecisions(activeRows);
   const reviewSummaryData = [
     {
       label: "Exact/Equiv",
@@ -468,7 +483,11 @@ export function ProteinDashboard({
 
   const updateSettings = (settings: AnalysisSettings) =>
     onProjectChange(
-      initializeProjectReconciliation(applyProjectSettings(project, settings)),
+      projectWithEffectiveExclusions(
+        initializeProjectReconciliation(
+          applyProjectSettings(project, settings),
+        ),
+      ),
     );
   const saveReconciliation = async (
     id: string,
@@ -529,6 +548,36 @@ export function ProteinDashboard({
           ? caught.message
           : "Warning could not be acknowledged",
       );
+    }
+  };
+  const excludeEvidence = async (request: ExclusionRequest) => {
+    try {
+      if (onExclusion) await onExclusion(request);
+      else onProjectChange(applyExclusion(project, request));
+      setSelectedId(undefined);
+      toast.success("Evidence excluded and analysis recalculated");
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "Evidence could not be excluded",
+      );
+      throw caught;
+    }
+  };
+  const restoreEvidence = async (exclusionId: string, note: string) => {
+    try {
+      if (onExclusionRestoration)
+        await onExclusionRestoration(exclusionId, note);
+      else onProjectChange(restoreExclusion(project, exclusionId, note));
+      toast.success("Evidence restored and analysis recalculated");
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "Evidence could not be restored",
+      );
+      throw caught;
     }
   };
 
@@ -1082,6 +1131,11 @@ export function ProteinDashboard({
         </Card>
       </div>
 
+      <ExclusionPanel
+        records={project.exclusions?.records ?? []}
+        onRestore={legacyReadOnly ? undefined : restoreEvidence}
+      />
+
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-3">
           <ComparisonTable
@@ -1118,7 +1172,7 @@ export function ProteinDashboard({
 
       <ComparisonDetailSheet
         row={selected}
-        allRows={project.rows}
+        allRows={activeRows}
         warningAcknowledgements={project.warningAcknowledgements}
         onClose={() => {
           if (selectedId) setLastInspectedId(selectedId);
@@ -1130,6 +1184,7 @@ export function ProteinDashboard({
           saveReconciliation(id, disposition, note)
         }
         onExportPairFasta={onExportPairFasta}
+        onExclude={legacyReadOnly ? undefined : excludeEvidence}
       />
     </main>
   );

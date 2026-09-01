@@ -287,6 +287,7 @@ const columnHelper = createColumnHelper<
 >();
 
 const reconciliationQueueOrder = [
+  "evidence-changed",
   "exact",
   "automatic-unique",
   "needs-reconciliation",
@@ -297,6 +298,7 @@ const reconciliationQueueOrder = [
 type ReconciliationQueue = (typeof reconciliationQueueOrder)[number];
 
 const reconciliationQueueLabels: Record<ReconciliationQueue, string> = {
+  "evidence-changed": "Evidence changed — reconfirm",
   exact: "Exact matches",
   "automatic-unique": "Automatic unique (0 shared)",
   "needs-reconciliation": "Needs reconciliation (1 shared)",
@@ -305,6 +307,7 @@ const reconciliationQueueLabels: Record<ReconciliationQueue, string> = {
 };
 
 function reconciliationQueue(row: ComparisonRow): ReconciliationQueue {
+  if (row.reconciliation?.requiresReconfirmation) return "evidence-changed";
   if (row.reconciliation?.confirmed) return "completed";
   if (row.exact) return "exact";
   if (!row.oldProtein || !row.newProtein) return "automatic-unique";
@@ -1478,7 +1481,7 @@ export function ComparisonTable({
   const table = useTable({
     features: comparisonFeatures,
     columns,
-    data: project.rows,
+    data: project.rows.filter((row) => row.active !== false),
     globalFilterFn: proteinSearchFilters.contains,
     groupedColumnMode: false,
     paginateExpandedRows: false,

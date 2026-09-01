@@ -39,6 +39,8 @@ import {
   listStoredComparisons,
   loadStoredComparison,
   saveReconciliationDecision,
+  saveExclusion,
+  saveExclusionRestoration,
   saveWarningAcknowledgement,
   saveStoredComparison,
   storageDirectory,
@@ -384,6 +386,28 @@ function registerIpc() {
       saveWarningAcknowledgement(
         input.comparisonId,
         input.warningId,
+        input.note,
+      ),
+  );
+  ipcMain.handle(
+    ipcChannels.saveExclusion,
+    (
+      _event,
+      input: {
+        comparisonId: string;
+        request: import("../shared/domain").ExclusionRequest;
+      },
+    ) => saveExclusion(input.comparisonId, input.request),
+  );
+  ipcMain.handle(
+    ipcChannels.restoreExclusion,
+    (
+      _event,
+      input: { comparisonId: string; exclusionId: string; note: string },
+    ) =>
+      saveExclusionRestoration(
+        input.comparisonId,
+        input.exclusionId,
         input.note,
       ),
   );

@@ -20,6 +20,7 @@ import type {
   PeptideEvidence,
   ProteinGroup,
 } from "../shared/domain";
+import { applyExclusion } from "../shared/exclusions";
 
 const directories: string[] = [];
 
@@ -166,6 +167,10 @@ describe("complete Excel report", () => {
       "New Search Proteins",
       "Old Search Peptides",
       "New Search Peptides",
+      "Exclusion Summary",
+      "Excluded Proteins",
+      "Excluded Peptides",
+      "Exclusion Audit Log",
       "Reconciled Summary",
       "Reconciled Proteins",
       "Equivalence Mappings",
@@ -196,6 +201,11 @@ describe("complete Excel report", () => {
 
     expect(workbook.getWorksheet("Old Search Proteins")!.rowCount).toBe(3);
     expect(workbook.getWorksheet("New Search Peptides")!.rowCount).toBe(4);
+    expect(
+      workbook.getWorksheet("Exclusion Summary")!.getCell("B3").value,
+    ).toBe(2);
+    expect(workbook.getWorksheet("Excluded Proteins")!.rowCount).toBe(1);
+    expect(workbook.getWorksheet("Excluded Peptides")!.rowCount).toBe(1);
 
     const reconciled = workbook.getWorksheet("Reconciled Summary")!;
     expect(reconciled.getRow(3).values).toEqual([
@@ -219,5 +229,39 @@ describe("complete Excel report", () => {
     expect(warnings.rowCount).toBe(2);
     expect(warnings.getCell("A2").value).toBe("Active");
     expect(warnings.getCell("E2").value).toBe("OLD-1");
+  });
+
+  it("reports protein exclusions while preserving original-search counts", async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), "hcp-report-exclusion-test-"),
+    );
+    directories.push(directory);
+    const destination = join(directory, "report.xlsx");
+    const excluded = applyExclusion(
+      project(),
+      {
+        targetType: "protein-group",
+        side: "new",
+        proteinId: "new:NEW-2",
+        reason: "reverse-decoy",
+        note: "Search-engine reverse decoy.",
+      },
+      { exclusionId: "exclude-report", timestamp: "2026-09-01T12:00:00.000Z" },
+    );
+    await writeComparisonWorkbook(excluded, destination);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(destination);
+    const original = workbook.getWorksheet("Original Search Summary")!;
+    expect(original.getCell("C6").value).toBe(2);
+    const summary = workbook.getWorksheet("Exclusion Summary")!;
+    expect(summary.getCell("C3").value).toBe(1);
+    const proteins = workbook.getWorksheet("Excluded Proteins")!;
+    expect(proteins.getCell("B2").value).toBe("Excluded");
+    expect(proteins.getCell("E2").value).toBe("NEW-2");
+    expect(proteins.getCell("F2").value).toBe("Reverse decoy");
+    const audit = workbook.getWorksheet("Exclusion Audit Log")!;
+    expect(audit.getCell("B2").value).toBe("Excluded");
+    expect(audit.getCell("I2").value).toBe("Search-engine reverse decoy.");
   });
 });

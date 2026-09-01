@@ -2,6 +2,7 @@ import type {
   AnalysisSettings,
   AnyComparisonProject,
   ComparisonProject,
+  ExclusionRequest,
   PairDisposition,
   StoredComparisonSummary,
 } from "./domain";
@@ -92,6 +93,15 @@ export type DesktopApi = {
     warningId: string,
     note: string,
   ) => Promise<ComparisonProject>;
+  saveExclusion: (
+    comparisonId: string,
+    request: ExclusionRequest,
+  ) => Promise<ComparisonProject>;
+  restoreExclusion: (
+    comparisonId: string,
+    exclusionId: string,
+    note: string,
+  ) => Promise<ComparisonProject>;
   importProject: () => Promise<AnalysisResponse | undefined>;
   exportProjectJson: (project: AnyComparisonProject) => Promise<ExportResponse>;
   exportProjectReport: (
@@ -132,6 +142,8 @@ export const ipcChannels = {
   saveComparison: "comparisons:save",
   saveReconciliationDecision: "comparisons:save-reconciliation-decision",
   saveWarningAcknowledgement: "comparisons:save-warning-acknowledgement",
+  saveExclusion: "comparisons:save-exclusion",
+  restoreExclusion: "comparisons:restore-exclusion",
   importProject: "comparisons:import",
   exportProjectJson: "comparisons:export-json",
   exportProjectReport: "comparisons:export-report-xlsx",

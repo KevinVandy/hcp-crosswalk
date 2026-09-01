@@ -34,6 +34,14 @@ const api: DesktopApi = {
       warningId,
       note,
     }),
+  saveExclusion: (comparisonId, request) =>
+    ipcRenderer.invoke(ipcChannels.saveExclusion, { comparisonId, request }),
+  restoreExclusion: (comparisonId, exclusionId, note) =>
+    ipcRenderer.invoke(ipcChannels.restoreExclusion, {
+      comparisonId,
+      exclusionId,
+      note,
+    }),
   importProject: () => ipcRenderer.invoke(ipcChannels.importProject),
   reanalyzeLegacyProject: (project, settings) =>
     ipcRenderer.invoke(ipcChannels.reanalyzeLegacyProject, {

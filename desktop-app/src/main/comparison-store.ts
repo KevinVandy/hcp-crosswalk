@@ -4,10 +4,16 @@ import { join } from "node:path";
 
 import type {
   AnyComparisonProject,
+  ExclusionRequest,
   PairDisposition,
   StoredComparisonSummary,
 } from "../shared/domain";
 import { applyAutomaticReviewStatus } from "../shared/domain";
+import {
+  applyExclusion,
+  projectWithEffectiveExclusions,
+  restoreExclusion,
+} from "../shared/exclusions";
 import {
   acknowledgeReconciliationWarning,
   applyReconciliationDecision,
@@ -99,10 +105,12 @@ export async function loadStoredComparison(
       await readFile(projectPath(id), "utf8"),
     ) as AnyComparisonProject;
     return project.version === 2
-      ? initializeProjectReconciliation({
-          ...project,
-          rows: project.rows.map(applyAutomaticReviewStatus),
-        })
+      ? projectWithEffectiveExclusions(
+          initializeProjectReconciliation({
+            ...project,
+            rows: project.rows.map(applyAutomaticReviewStatus),
+          }),
+        )
       : project;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -110,6 +118,34 @@ export async function loadStoredComparison(
     }
     throw error;
   }
+}
+
+export async function saveExclusion(id: string, request: ExclusionRequest) {
+  const project = await loadStoredComparison(id);
+  if (project.version !== 2) {
+    throw new Error(
+      "Version-1 projects are read-only. Reanalyze before excluding evidence.",
+    );
+  }
+  const updated = applyExclusion(project, request);
+  await saveStoredComparison(id, updated);
+  return updated;
+}
+
+export async function saveExclusionRestoration(
+  id: string,
+  exclusionId: string,
+  note: string,
+) {
+  const project = await loadStoredComparison(id);
+  if (project.version !== 2) {
+    throw new Error(
+      "Version-1 projects are read-only. Reanalyze before restoring evidence.",
+    );
+  }
+  const updated = restoreExclusion(project, exclusionId, note);
+  await saveStoredComparison(id, updated);
+  return updated;
 }
 
 export async function saveReconciliationDecision(

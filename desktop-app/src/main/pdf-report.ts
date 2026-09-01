@@ -6,6 +6,7 @@ import { BrowserWindow } from "electron";
 
 import { reviewStatusLabels } from "../shared/domain";
 import type { ComparisonProject, ComparisonRow } from "../shared/domain";
+import { activeComparisonRows } from "../shared/exclusions";
 import { buildRefinedAlignment } from "../shared/refined-alignment";
 import type { PdfReportRequest } from "../shared/ipc";
 
@@ -168,12 +169,13 @@ export function createPdfReportHtml(
   project: ComparisonProject,
   request: PdfReportRequest,
 ) {
-  const allowed = new Set(project.rows.map((row) => row.id));
+  const activeRows = activeComparisonRows(project);
+  const allowed = new Set(activeRows.map((row) => row.id));
   const requestedIds = request.comparisonIds.filter((id) => allowed.has(id));
   const rows =
     requestedIds.length > 0
-      ? requestedIds.map((id) => project.rows.find((row) => row.id === id)!)
-      : project.rows;
+      ? requestedIds.map((id) => activeRows.find((row) => row.id === id)!)
+      : activeRows;
   const details =
     request.mode === "selected-details"
       ? rows.slice(0, 25).map(detailSection).join("")

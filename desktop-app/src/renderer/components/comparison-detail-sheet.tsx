@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Ban,
   Clipboard,
   Download,
   ExternalLink,
@@ -9,6 +10,10 @@ import {
 import { toast } from "sonner";
 
 import { ClassificationBadge } from "@/components/classification-badge";
+import {
+  ExclusionDialog,
+  type ExclusionDialogTarget,
+} from "@/components/exclusion-dialog";
 import { HelpLabel } from "@/components/help-tooltip";
 import { PeptideEvidenceTable } from "@/components/peptide-evidence-table";
 import { SequenceAlignment } from "@/components/sequence-alignment";
@@ -31,7 +36,9 @@ import {
 } from "@/lib/comparison-view";
 import type {
   ComparisonRow,
+  ExclusionRequest,
   PairDisposition,
+  PeptideEvidence,
   ProteinGroup,
   ReviewStatus,
   WarningAcknowledgement,
@@ -46,10 +53,12 @@ function ProteinRecordCard({
   label,
   protein,
   tone,
+  onExclude,
 }: {
   label: string;
   protein?: ProteinGroup;
   tone: "old" | "new";
+  onExclude?: () => void;
 }) {
   return (
     <div
@@ -64,9 +73,22 @@ function ProteinRecordCard({
           {label}
         </p>
         {protein && (
-          <Badge variant="outline" className="text-xs">
-            {protein.length.toLocaleString()} aa
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="text-xs">
+              {protein.length.toLocaleString()} aa
+            </Badge>
+            {onExclude && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="text-destructive"
+                onClick={onExclude}
+              >
+                <Ban /> Exclude protein
+              </Button>
+            )}
+          </div>
         )}
       </div>
       {protein ? (
@@ -177,6 +199,7 @@ export function ComparisonDetailSheet({
   onReview,
   onReconcile,
   onExportPairFasta,
+  onExclude,
 }: {
   row?: ComparisonRow;
   allRows?: ComparisonRow[];
@@ -190,12 +213,15 @@ export function ComparisonDetailSheet({
     note: string,
   ) => Promise<void>;
   onExportPairFasta?: (id: string) => void;
+  onExclude?: (request: ExclusionRequest) => Promise<void>;
 }) {
   const [draftNote, setDraftNote] = useState("");
   const [draftDisposition, setDraftDisposition] = useState<PairDisposition>(
     "needs-reconciliation",
   );
   const [saving, setSaving] = useState(false);
+  const [exclusionTarget, setExclusionTarget] =
+    useState<ExclusionDialogTarget>();
 
   useEffect(() => {
     setDraftNote(row?.reviewNote ?? "");
@@ -263,517 +289,583 @@ export function ComparisonDetailSheet({
     "blastp -query old.fa -subject new.fa -task blastp -matrix BLOSUM62 -word_size 3 -gapopen 11 -gapextend 1 -seg yes -comp_based_stats 2 -evalue 10 -outfmt '6 qseqid sseqid qlen slen pident ppos length nident positive mismatch gaps gapopen qstart qend sstart send evalue bitscore qseq sseq'";
 
   return (
-    <Sheet open={Boolean(row)} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-[min(96vw,1120px)]! sm:max-w-none!">
-        {row && sides && (
-          <>
-            <SheetHeader className="border-b px-6 py-5 pr-14">
-              <div className="flex flex-wrap items-center gap-2">
-                <ClassificationBadge row={row} />
-                <Badge variant="secondary">Old reference</Badge>
-                <Badge variant="outline">New candidate</Badge>
-              </div>
-              <SheetTitle className="mt-2">Protein comparison</SheetTitle>
-              <SheetDescription>
-                Old and New records are shown independently even when their
-                complete amino-acid sequences are identical.
-              </SheetDescription>
-              <div className="grid gap-3 pt-3 md:grid-cols-2">
-                <ProteinRecordCard
-                  label="Old database"
-                  protein={sides.oldProtein}
-                  tone="old"
-                />
-                <ProteinRecordCard
-                  label="New database"
-                  protein={sides.newProtein}
-                  tone="new"
-                />
-              </div>
-              {sides.oldProtein && sides.newProtein && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(pairFasta);
-                      toast.success("Pair FASTA copied");
-                    }}
-                  >
-                    <Clipboard />
-                    Copy pair FASTA
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onExportPairFasta?.(row.id)}
-                    disabled={!onExportPairFasta}
-                  >
-                    <Download />
-                    Export FASTA
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(blastCommand);
-                      toast.success("Reproducible BLAST command copied");
-                    }}
-                  >
-                    <Terminal />
-                    Copy BLAST command
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          "COBALT is an external NCBI website. HCP Crosswalk will open it but will not upload any sequence; you must decide what data to paste there. Continue?",
-                        )
-                      ) {
-                        window.open(
-                          "https://www.ncbi.nlm.nih.gov/tools/cobalt/",
-                          "_blank",
-                          "noopener,noreferrer",
-                        );
-                      }
-                    }}
-                  >
-                    <ExternalLink />
-                    Open NCBI COBALT
-                  </Button>
+    <>
+      <Sheet open={Boolean(row)} onOpenChange={(open) => !open && onClose()}>
+        <SheetContent className="w-[min(96vw,1120px)]! sm:max-w-none!">
+          {row && sides && (
+            <>
+              <SheetHeader className="border-b px-6 py-5 pr-14">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ClassificationBadge row={row} />
+                  <Badge variant="secondary">Old reference</Badge>
+                  <Badge variant="outline">New candidate</Badge>
                 </div>
-              )}
-            </SheetHeader>
-
-            <ScrollArea className="min-h-0 flex-1 px-6">
-              <div className="space-y-6 py-6">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {[
-                    {
-                      label: "Identity",
-                      value: row.metrics
-                        ? `${formatNumber(row.metrics.identity, 1)}%`
-                        : "—",
-                      detail: "Within aligned positions",
-                      tooltip:
-                        "The percentage of aligned amino-acid positions that are identical between the Old and New sequences. Identity describes agreement inside the alignment; the two coverage values show how much of each full protein was included.",
-                    },
-                    {
-                      label: "Old coverage",
-                      value:
-                        sides.oldCoverage == null
-                          ? "—"
-                          : `${formatNumber(sides.oldCoverage, 1)}%`,
-                      detail: "Old sequence represented",
-                      tooltip:
-                        "The percentage of the complete Old protein covered by the selected non-overlapping BLAST HSP chain. Alternate HSPs remain auditable but are not double-counted in this value.",
-                    },
-                    {
-                      label: "New coverage",
-                      value:
-                        sides.newCoverage == null
-                          ? "—"
-                          : `${formatNumber(sides.newCoverage, 1)}%`,
-                      detail: "New sequence represented",
-                      tooltip:
-                        "The percentage of the complete New protein included in the stored pairwise alignment. A large difference between Old and New coverage can indicate an extension, truncation, or fragment relationship.",
-                    },
-                    {
-                      label: "Shared detected peptides",
-                      value: formatNumber(sharedPeptides),
-                      detail: `${sides.oldProtein?.peptideCount ?? 0} Old · ${sides.newProtein?.peptideCount ?? 0} New`,
-                      tooltip:
-                        "The number of unmodified peptide sequences with observed evidence in both the Old and New searches. This experimental intersection is the primary peptide relationship signal in version 2 and is distinct from in-silico sequence mapping.",
-                    },
-                  ].map((metric) => (
-                    <div
-                      key={metric.label}
-                      className="rounded-xl border bg-muted/30 p-3"
-                    >
-                      <p className="text-xs font-medium text-foreground/70">
-                        <HelpLabel tooltip={metric.tooltip}>
-                          {metric.label}
-                        </HelpLabel>
-                      </p>
-                      <p className="mt-1 text-lg font-semibold tabular-nums">
-                        {metric.value}
-                      </p>
-                      <p className="mt-0.5 text-xs text-foreground/70">
-                        {metric.detail}
-                      </p>
-                    </div>
-                  ))}
+                <SheetTitle className="mt-2">Protein comparison</SheetTitle>
+                <SheetDescription>
+                  Old and New records are shown independently even when their
+                  complete amino-acid sequences are identical.
+                </SheetDescription>
+                <div className="grid gap-3 pt-3 md:grid-cols-2">
+                  <ProteinRecordCard
+                    label="Old database"
+                    protein={sides.oldProtein}
+                    tone="old"
+                    onExclude={
+                      sides.oldProtein && onExclude
+                        ? () =>
+                            setExclusionTarget({
+                              targetType: "protein-group",
+                              side: "old",
+                              proteinId: sides.oldProtein!.id,
+                              reason: "incorrect-identification",
+                              note: "",
+                              label: `Old protein group ${sides.oldProtein!.accessions.join(", ")}`,
+                            })
+                        : undefined
+                    }
+                  />
+                  <ProteinRecordCard
+                    label="New database"
+                    protein={sides.newProtein}
+                    tone="new"
+                    onExclude={
+                      sides.newProtein && onExclude
+                        ? () =>
+                            setExclusionTarget({
+                              targetType: "protein-group",
+                              side: "new",
+                              proteinId: sides.newProtein!.id,
+                              reason: "incorrect-identification",
+                              note: "",
+                              label: `New protein group ${sides.newProtein!.accessions.join(", ")}`,
+                            })
+                        : undefined
+                    }
+                  />
                 </div>
-
-                <div className="rounded-xl border bg-muted/20 p-4">
-                  <p className="text-sm font-semibold">Evidence rationale</p>
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    {row.exact
-                      ? "The complete Old and New amino-acid sequences are identical."
-                      : row.classification === "likely-equivalent"
-                        ? `Sequence gates pass and ${row.peptideMetrics.gateSharedCount} shared detected peptides meet the ${formatNumber(row.peptideMetrics.gateSharedPercent, 1)}% containment gate.`
-                        : row.classification === "related"
-                          ? `${row.peptideMetrics.gateSharedCount} peptide${row.peptideMetrics.gateSharedCount === 1 ? "" : "s"} were detected in both searches, but the full Likely equivalent gates do not all pass.`
-                          : row.classification === "sequence-related"
-                            ? "No peptide was detected in both searches, but the BLAST sequence gates or directional in-silico peptide mapping gates indicate a sequence relationship."
-                            : "No shared detected peptide or configured sequence support gate currently establishes a relationship."}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Badge variant={row.sequencePass ? "default" : "outline"}>
-                      Sequence {row.sequencePass ? "passes" : "does not pass"}
-                    </Badge>
-                    <Badge
-                      variant={row.sharedPeptidePass ? "default" : "outline"}
+                {sides.oldProtein && sides.newProtein && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(pairFasta);
+                        toast.success("Pair FASTA copied");
+                      }}
                     >
-                      Shared-peptide gate{" "}
-                      {row.sharedPeptidePass ? "passes" : "does not pass"}
-                    </Badge>
-                    <Badge variant={row.mappablePass ? "default" : "outline"}>
-                      Mapping {row.mappablePass ? "passes" : "does not pass"}
-                    </Badge>
-                    <Badge variant="secondary">
-                      {row.metrics?.hsps.length ?? 0} retained HSP
-                      {(row.metrics?.hsps.length ?? 0) === 1 ? "" : "s"}
-                    </Badge>
-                    {row.candidateBasis.map((basis) => (
-                      <Badge key={basis} variant="outline">
-                        {basis === "shared-peptide"
-                          ? "Shared-peptide candidate"
-                          : basis === "blast-old-to-new"
-                            ? "Old → New BLAST candidate"
-                            : "New → Old BLAST candidate"}
-                      </Badge>
+                      <Clipboard />
+                      Copy pair FASTA
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onExportPairFasta?.(row.id)}
+                      disabled={!onExportPairFasta}
+                    >
+                      <Download />
+                      Export FASTA
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(blastCommand);
+                        toast.success("Reproducible BLAST command copied");
+                      }}
+                    >
+                      <Terminal />
+                      Copy BLAST command
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "COBALT is an external NCBI website. HCP Crosswalk will open it but will not upload any sequence; you must decide what data to paste there. Continue?",
+                          )
+                        ) {
+                          window.open(
+                            "https://www.ncbi.nlm.nih.gov/tools/cobalt/",
+                            "_blank",
+                            "noopener,noreferrer",
+                          );
+                        }
+                      }}
+                    >
+                      <ExternalLink />
+                      Open NCBI COBALT
+                    </Button>
+                  </div>
+                )}
+              </SheetHeader>
+
+              <ScrollArea className="min-h-0 flex-1 px-6">
+                <div className="space-y-6 py-6">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {[
+                      {
+                        label: "Identity",
+                        value: row.metrics
+                          ? `${formatNumber(row.metrics.identity, 1)}%`
+                          : "—",
+                        detail: "Within aligned positions",
+                        tooltip:
+                          "The percentage of aligned amino-acid positions that are identical between the Old and New sequences. Identity describes agreement inside the alignment; the two coverage values show how much of each full protein was included.",
+                      },
+                      {
+                        label: "Old coverage",
+                        value:
+                          sides.oldCoverage == null
+                            ? "—"
+                            : `${formatNumber(sides.oldCoverage, 1)}%`,
+                        detail: "Old sequence represented",
+                        tooltip:
+                          "The percentage of the complete Old protein covered by the selected non-overlapping BLAST HSP chain. Alternate HSPs remain auditable but are not double-counted in this value.",
+                      },
+                      {
+                        label: "New coverage",
+                        value:
+                          sides.newCoverage == null
+                            ? "—"
+                            : `${formatNumber(sides.newCoverage, 1)}%`,
+                        detail: "New sequence represented",
+                        tooltip:
+                          "The percentage of the complete New protein included in the stored pairwise alignment. A large difference between Old and New coverage can indicate an extension, truncation, or fragment relationship.",
+                      },
+                      {
+                        label: "Shared detected peptides",
+                        value: formatNumber(sharedPeptides),
+                        detail: `${sides.oldProtein?.peptideCount ?? 0} Old · ${sides.newProtein?.peptideCount ?? 0} New`,
+                        tooltip:
+                          "The number of unmodified peptide sequences with observed evidence in both the Old and New searches. This experimental intersection is the primary peptide relationship signal in version 2 and is distinct from in-silico sequence mapping.",
+                      },
+                    ].map((metric) => (
+                      <div
+                        key={metric.label}
+                        className="rounded-xl border bg-muted/30 p-3"
+                      >
+                        <p className="text-xs font-medium text-foreground/70">
+                          <HelpLabel tooltip={metric.tooltip}>
+                            {metric.label}
+                          </HelpLabel>
+                        </p>
+                        <p className="mt-1 text-lg font-semibold tabular-nums">
+                          {metric.value}
+                        </p>
+                        <p className="mt-0.5 text-xs text-foreground/70">
+                          {metric.detail}
+                        </p>
+                      </div>
                     ))}
                   </div>
-                </div>
 
-                {(sides.oldProtein || sides.newProtein) && (
-                  <div className="rounded-xl border p-4">
-                    <p className="text-sm font-semibold">
-                      All candidate mappings for these proteins
-                    </p>
+                  <div className="rounded-xl border bg-muted/20 p-4">
+                    <p className="text-sm font-semibold">Evidence rationale</p>
                     <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                      These lists ignore the active results-table filter, so a
-                      one-shared-peptide pair can be checked immediately for
-                      stronger alternatives. Open another pair without closing
-                      this panel.
+                      {row.exact
+                        ? "The complete Old and New amino-acid sequences are identical."
+                        : row.classification === "likely-equivalent"
+                          ? `Sequence gates pass and ${row.peptideMetrics.gateSharedCount} shared detected peptides meet the ${formatNumber(row.peptideMetrics.gateSharedPercent, 1)}% containment gate.`
+                          : row.classification === "related"
+                            ? `${row.peptideMetrics.gateSharedCount} peptide${row.peptideMetrics.gateSharedCount === 1 ? "" : "s"} were detected in both searches, but the full Likely equivalent gates do not all pass.`
+                            : row.classification === "sequence-related"
+                              ? "No peptide was detected in both searches, but the BLAST sequence gates or directional in-silico peptide mapping gates indicate a sequence relationship."
+                              : "No shared detected peptide or configured sequence support gate currently establishes a relationship."}
                     </p>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      {(
-                        [
-                          {
-                            key: "old",
-                            label: "Pairs involving this Old protein",
-                            rows: candidateRows.old,
-                          },
-                          {
-                            key: "new",
-                            label: "Pairs involving this New protein",
-                            rows: candidateRows.new,
-                          },
-                        ] as const
-                      ).map((group) => (
-                        <div
-                          key={group.key}
-                          className="rounded-lg bg-muted/30 p-3"
-                        >
-                          <p className="text-xs font-semibold">
-                            {group.label} · {group.rows.length.toLocaleString()}
-                          </p>
-                          <div className="mt-2 space-y-2">
-                            {group.rows.map((candidate) => {
-                              const candidateSides =
-                                normalizeComparisonSides(candidate);
-                              const counterpart =
-                                group.key === "old"
-                                  ? candidateSides.newProtein
-                                  : candidateSides.oldProtein;
-                              return (
-                                <div
-                                  key={candidate.id}
-                                  className="flex items-center justify-between gap-3 rounded-md border bg-background p-2"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="select-text break-all font-mono text-xs font-medium">
-                                        {counterpart?.accessions.join(", ") ??
-                                          "No counterpart"}
-                                      </span>
-                                      {candidate.id === row.id && (
-                                        <Badge variant="outline">Current</Badge>
-                                      )}
-                                    </div>
-                                    <p className="mt-1 text-xs text-foreground/70">
-                                      {candidate.peptideMetrics.sharedDetectedCount.toLocaleString()}{" "}
-                                      shared peptide
-                                      {candidate.peptideMetrics
-                                        .sharedDetectedCount === 1
-                                        ? ""
-                                        : "s"}
-                                      {candidate.exact
-                                        ? " · Exact sequence"
-                                        : ""}
-                                      {candidate.reconciliation
-                                        ? ` · ${pairDispositionLabels[candidate.reconciliation.current]}`
-                                        : ""}
-                                    </p>
-                                  </div>
-                                  <div className="flex shrink-0 gap-1">
-                                    {counterpart && (
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        aria-label={`Copy ${counterpart.accessions.join(", ")}`}
-                                        onClick={() => {
-                                          void navigator.clipboard.writeText(
-                                            counterpart.accessions.join("\n"),
-                                          );
-                                          toast.success("Accessions copied");
-                                        }}
-                                      >
-                                        <Clipboard />
-                                      </Button>
-                                    )}
-                                    <Button
-                                      type="button"
-                                      size="xs"
-                                      variant="outline"
-                                      disabled={candidate.id === row.id}
-                                      onClick={() =>
-                                        onSelectPair?.(candidate.id)
-                                      }
-                                    >
-                                      Open pair
-                                    </Button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Badge variant={row.sequencePass ? "default" : "outline"}>
+                        Sequence {row.sequencePass ? "passes" : "does not pass"}
+                      </Badge>
+                      <Badge
+                        variant={row.sharedPeptidePass ? "default" : "outline"}
+                      >
+                        Shared-peptide gate{" "}
+                        {row.sharedPeptidePass ? "passes" : "does not pass"}
+                      </Badge>
+                      <Badge variant={row.mappablePass ? "default" : "outline"}>
+                        Mapping {row.mappablePass ? "passes" : "does not pass"}
+                      </Badge>
+                      <Badge variant="secondary">
+                        {row.metrics?.hsps.length ?? 0} retained HSP
+                        {(row.metrics?.hsps.length ?? 0) === 1 ? "" : "s"}
+                      </Badge>
+                      {row.candidateBasis.map((basis) => (
+                        <Badge key={basis} variant="outline">
+                          {basis === "shared-peptide"
+                            ? "Shared-peptide candidate"
+                            : basis === "blast-old-to-new"
+                              ? "Old → New BLAST candidate"
+                              : "New → Old BLAST candidate"}
+                        </Badge>
                       ))}
                     </div>
                   </div>
-                )}
 
-                <Tabs defaultValue="alignment">
-                  <TabsList>
-                    <TabsTrigger value="alignment">
-                      Sequence alignment
-                    </TabsTrigger>
-                    <TabsTrigger value="peptides">Peptide evidence</TabsTrigger>
-                    <TabsTrigger value="metadata">Metadata</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="alignment" className="pt-4">
-                    <SequenceAlignment row={row} />
-                  </TabsContent>
-                  <TabsContent value="peptides" className="pt-4">
-                    <PeptideEvidenceTable row={row} />
-                  </TabsContent>
-                  <TabsContent value="metadata" className="space-y-4 pt-4">
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <MetadataCard
-                        label="Old database record"
-                        protein={sides.oldProtein}
-                      />
-                      <MetadataCard
-                        label="New database record"
-                        protein={sides.newProtein}
-                      />
-                    </div>
-                    <div className="rounded-xl border p-4 text-xs leading-5 text-muted-foreground">
-                      Candidate discovery retained this pair from{" "}
-                      <span className="font-medium text-foreground">
-                        {row.exact
-                          ? "an exact full-sequence match"
-                          : row.candidateBasis
-                              .map((basis) =>
-                                basis === "shared-peptide"
-                                  ? "shared detected peptides"
-                                  : basis === "blast-old-to-new"
-                                    ? "the Old-to-New BLAST search"
-                                    : "the New-to-Old BLAST search",
-                              )
-                              .join(", ") || "an unmatched database record"}
-                      </span>
-                      . Aggregate sequence metrics use the{" "}
-                      {row.metrics?.metricDirection ?? "unavailable"} HSP set
-                      and never use sensitivity gates to change BLAST itself.
-                    </div>
-                  </TabsContent>
-                </Tabs>
-
-                <div className="border-t pt-6">
-                  <div>
-                    <p className="text-sm font-semibold">Review decision</p>
-                    <p className="text-xs text-muted-foreground">
-                      Exact sequences are equivalent by definition. Two or more
-                      shared detected peptides are provisionally equivalent; one
-                      shared peptide requires analyst reconciliation. Every
-                      saved analyst decision is retained in the audit history.
-                    </p>
-                  </div>
-                  {row.reconciliation && (
-                    <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                      <Badge variant="outline">
-                        Initial:{" "}
-                        {pairDispositionLabels[row.reconciliation.initial]}
-                      </Badge>
-                      <Badge variant="secondary">
-                        Current:{" "}
-                        {pairDispositionLabels[row.reconciliation.current]}
-                      </Badge>
-                      <Badge
-                        variant={
-                          row.reconciliation.confirmed ? "default" : "outline"
-                        }
-                      >
-                        {row.reconciliation.confirmed
-                          ? row.reconciliation.origin === "analyst"
-                            ? "Analyst confirmed"
-                            : "Exact by definition"
-                          : "Provisional"}
-                      </Badge>
-                    </div>
-                  )}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(
-                      [
-                        "accepted-equivalent",
-                        "rejected-distinct",
-                        "rejected-old-matched-elsewhere",
-                        "rejected-new-matched-elsewhere",
-                        "rejected-both-matched-elsewhere",
-                        "needs-reconciliation",
-                      ] as const
-                    ).map((disposition) => (
-                      <Button
-                        key={disposition}
-                        size="sm"
-                        variant={
-                          draftDisposition === disposition
-                            ? "default"
-                            : "outline"
-                        }
-                        onClick={() => setDraftDisposition(disposition)}
-                      >
-                        {pairDispositionLabels[disposition]}
-                      </Button>
-                    ))}
-                  </div>
-                  <Label className="mt-4">
-                    <HelpLabel tooltip="Record why the analyst chose this review decision and any needed follow-up or risk assessment. These notes support later audits but do not change the computed comparison.">
-                      Review notes
-                    </HelpLabel>
-                  </Label>
-                  <Textarea
-                    className="mt-2"
-                    value={draftNote}
-                    onChange={(event) => setDraftNote(event.target.value)}
-                    placeholder="Add rationale, follow-up, or risk-assessment notes…"
-                    rows={4}
-                  />
-                  <Button
-                    className="mt-3"
-                    disabled={saving}
-                    onClick={async () => {
-                      setSaving(true);
-                      try {
-                        if (onReconcile) {
-                          await onReconcile(
-                            row.id,
-                            draftDisposition,
-                            draftNote,
-                          );
-                        } else {
-                          const status: ReviewStatus =
-                            draftDisposition === "accepted-equivalent"
-                              ? row.exact
-                                ? "exact-match"
-                                : "equivalent"
-                              : draftDisposition === "needs-reconciliation"
-                                ? "needs-review"
-                                : "unique";
-                          onReview(row.id, status, draftNote);
-                        }
-                      } finally {
-                        setSaving(false);
-                      }
-                    }}
-                  >
-                    {saving && <LoaderCircle className="animate-spin" />}
-                    Save review
-                  </Button>
-                  {row.reconciliation?.history.length ? (
-                    <div className="mt-5 rounded-xl border bg-muted/20 p-4">
-                      <p className="text-sm font-semibold">Audit history</p>
-                      <div className="mt-3 space-y-3">
-                        {[...row.reconciliation.history]
-                          .reverse()
-                          .map((event) => (
-                            <div key={event.id} className="text-xs leading-5">
-                              <p className="font-medium">
-                                {pairDispositionLabels[event.previous]} →{" "}
-                                {pairDispositionLabels[event.next]}
-                              </p>
-                              <p className="text-muted-foreground">
-                                {new Date(event.timestamp).toLocaleString()} ·{" "}
-                                {event.origin === "analyst"
-                                  ? "Analyst"
-                                  : event.origin}
-                              </p>
-                              {event.note && (
-                                <p className="mt-1 whitespace-pre-wrap">
-                                  {event.note}
-                                </p>
-                              )}
-                            </div>
-                          ))}
-                      </div>
-                    </div>
-                  ) : null}
-                  {pairWarningAcknowledgements.length > 0 && (
-                    <div className="mt-5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+                  {(sides.oldProtein || sides.newProtein) && (
+                    <div className="rounded-xl border p-4">
                       <p className="text-sm font-semibold">
-                        Warning acknowledgement audit
+                        All candidate mappings for these proteins
                       </p>
-                      <div className="mt-3 space-y-3">
-                        {[...pairWarningAcknowledgements]
-                          .reverse()
-                          .map((acknowledgement) => (
-                            <div
-                              key={acknowledgement.id}
-                              className="text-xs leading-5"
-                            >
-                              <p className="font-medium">
-                                Exact-match evidence warning acknowledged
-                              </p>
-                              <p className="text-muted-foreground">
-                                {new Date(
-                                  acknowledgement.timestamp,
-                                ).toLocaleString()}
-                              </p>
-                              <p className="mt-1 whitespace-pre-wrap">
-                                {acknowledgement.note}
-                              </p>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                        These lists ignore the active results-table filter, so a
+                        one-shared-peptide pair can be checked immediately for
+                        stronger alternatives. Open another pair without closing
+                        this panel.
+                      </p>
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
+                        {(
+                          [
+                            {
+                              key: "old",
+                              label: "Pairs involving this Old protein",
+                              rows: candidateRows.old,
+                            },
+                            {
+                              key: "new",
+                              label: "Pairs involving this New protein",
+                              rows: candidateRows.new,
+                            },
+                          ] as const
+                        ).map((group) => (
+                          <div
+                            key={group.key}
+                            className="rounded-lg bg-muted/30 p-3"
+                          >
+                            <p className="text-xs font-semibold">
+                              {group.label} ·{" "}
+                              {group.rows.length.toLocaleString()}
+                            </p>
+                            <div className="mt-2 space-y-2">
+                              {group.rows.map((candidate) => {
+                                const candidateSides =
+                                  normalizeComparisonSides(candidate);
+                                const counterpart =
+                                  group.key === "old"
+                                    ? candidateSides.newProtein
+                                    : candidateSides.oldProtein;
+                                return (
+                                  <div
+                                    key={candidate.id}
+                                    className="flex items-center justify-between gap-3 rounded-md border bg-background p-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="select-text break-all font-mono text-xs font-medium">
+                                          {counterpart?.accessions.join(", ") ??
+                                            "No counterpart"}
+                                        </span>
+                                        {candidate.id === row.id && (
+                                          <Badge variant="outline">
+                                            Current
+                                          </Badge>
+                                        )}
+                                      </div>
+                                      <p className="mt-1 text-xs text-foreground/70">
+                                        {candidate.peptideMetrics.sharedDetectedCount.toLocaleString()}{" "}
+                                        shared peptide
+                                        {candidate.peptideMetrics
+                                          .sharedDetectedCount === 1
+                                          ? ""
+                                          : "s"}
+                                        {candidate.exact
+                                          ? " · Exact sequence"
+                                          : ""}
+                                        {candidate.reconciliation
+                                          ? ` · ${pairDispositionLabels[candidate.reconciliation.current]}`
+                                          : ""}
+                                      </p>
+                                    </div>
+                                    <div className="flex shrink-0 gap-1">
+                                      {counterpart && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-xs"
+                                          aria-label={`Copy ${counterpart.accessions.join(", ")}`}
+                                          onClick={() => {
+                                            void navigator.clipboard.writeText(
+                                              counterpart.accessions.join("\n"),
+                                            );
+                                            toast.success("Accessions copied");
+                                          }}
+                                        >
+                                          <Clipboard />
+                                        </Button>
+                                      )}
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={candidate.id === row.id}
+                                        onClick={() =>
+                                          onSelectPair?.(candidate.id)
+                                        }
+                                      >
+                                        Open pair
+                                      </Button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
-                          ))}
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}
+
+                  <Tabs defaultValue="alignment">
+                    <TabsList>
+                      <TabsTrigger value="alignment">
+                        Sequence alignment
+                      </TabsTrigger>
+                      <TabsTrigger value="peptides">
+                        Peptide evidence
+                      </TabsTrigger>
+                      <TabsTrigger value="metadata">Metadata</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="alignment" className="pt-4">
+                      <SequenceAlignment row={row} />
+                    </TabsContent>
+                    <TabsContent value="peptides" className="pt-4">
+                      <PeptideEvidenceTable
+                        row={row}
+                        onExcludeEvidence={
+                          onExclude
+                            ? (
+                                side: "old" | "new",
+                                protein: ProteinGroup,
+                                peptide: PeptideEvidence,
+                              ) =>
+                                setExclusionTarget({
+                                  targetType: "peptide-evidence",
+                                  side,
+                                  proteinId: protein.id,
+                                  peptideKey: peptide.key,
+                                  reason: "incorrect-identification",
+                                  note: "",
+                                  label: `${side === "old" ? "Old" : "New"} peptide ${peptide.sequence} for ${protein.accessions.join(", ")}`,
+                                })
+                            : undefined
+                        }
+                      />
+                    </TabsContent>
+                    <TabsContent value="metadata" className="space-y-4 pt-4">
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <MetadataCard
+                          label="Old database record"
+                          protein={sides.oldProtein}
+                        />
+                        <MetadataCard
+                          label="New database record"
+                          protein={sides.newProtein}
+                        />
+                      </div>
+                      <div className="rounded-xl border p-4 text-xs leading-5 text-muted-foreground">
+                        Candidate discovery retained this pair from{" "}
+                        <span className="font-medium text-foreground">
+                          {row.exact
+                            ? "an exact full-sequence match"
+                            : row.candidateBasis
+                                .map((basis) =>
+                                  basis === "shared-peptide"
+                                    ? "shared detected peptides"
+                                    : basis === "blast-old-to-new"
+                                      ? "the Old-to-New BLAST search"
+                                      : "the New-to-Old BLAST search",
+                                )
+                                .join(", ") || "an unmatched database record"}
+                        </span>
+                        . Aggregate sequence metrics use the{" "}
+                        {row.metrics?.metricDirection ?? "unavailable"} HSP set
+                        and never use sensitivity gates to change BLAST itself.
+                      </div>
+                    </TabsContent>
+                  </Tabs>
+
+                  <div className="border-t pt-6">
+                    <div>
+                      <p className="text-sm font-semibold">Review decision</p>
+                      <p className="text-xs text-muted-foreground">
+                        Exact sequences are equivalent by definition. Two or
+                        more shared detected peptides are provisionally
+                        equivalent; one shared peptide requires analyst
+                        reconciliation. Every saved analyst decision is retained
+                        in the audit history.
+                      </p>
+                    </div>
+                    {row.reconciliation && (
+                      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                        {row.reconciliation.requiresReconfirmation && (
+                          <Badge className="border-amber-700/30 bg-amber-500/15 text-amber-900 dark:text-amber-100">
+                            Evidence changed — reconfirmation required
+                          </Badge>
+                        )}
+                        <Badge variant="outline">
+                          Initial:{" "}
+                          {pairDispositionLabels[row.reconciliation.initial]}
+                        </Badge>
+                        <Badge variant="secondary">
+                          Current:{" "}
+                          {pairDispositionLabels[row.reconciliation.current]}
+                        </Badge>
+                        <Badge
+                          variant={
+                            row.reconciliation.confirmed ? "default" : "outline"
+                          }
+                        >
+                          {row.reconciliation.confirmed
+                            ? row.reconciliation.origin === "analyst"
+                              ? "Analyst confirmed"
+                              : "Exact by definition"
+                            : "Provisional"}
+                        </Badge>
+                      </div>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {(
+                        [
+                          "accepted-equivalent",
+                          "rejected-distinct",
+                          "rejected-old-matched-elsewhere",
+                          "rejected-new-matched-elsewhere",
+                          "rejected-both-matched-elsewhere",
+                          "needs-reconciliation",
+                        ] as const
+                      ).map((disposition) => (
+                        <Button
+                          key={disposition}
+                          size="sm"
+                          variant={
+                            draftDisposition === disposition
+                              ? "default"
+                              : "outline"
+                          }
+                          onClick={() => setDraftDisposition(disposition)}
+                        >
+                          {pairDispositionLabels[disposition]}
+                        </Button>
+                      ))}
+                    </div>
+                    <Label className="mt-4">
+                      <HelpLabel tooltip="Record why the analyst chose this review decision and any needed follow-up or risk assessment. These notes support later audits but do not change the computed comparison.">
+                        Review notes
+                      </HelpLabel>
+                    </Label>
+                    <Textarea
+                      className="mt-2"
+                      value={draftNote}
+                      onChange={(event) => setDraftNote(event.target.value)}
+                      placeholder="Add rationale, follow-up, or risk-assessment notes…"
+                      rows={4}
+                    />
+                    <Button
+                      className="mt-3"
+                      disabled={saving}
+                      onClick={async () => {
+                        setSaving(true);
+                        try {
+                          if (onReconcile) {
+                            await onReconcile(
+                              row.id,
+                              draftDisposition,
+                              draftNote,
+                            );
+                          } else {
+                            const status: ReviewStatus =
+                              draftDisposition === "accepted-equivalent"
+                                ? row.exact
+                                  ? "exact-match"
+                                  : "equivalent"
+                                : draftDisposition === "needs-reconciliation"
+                                  ? "needs-review"
+                                  : "unique";
+                            onReview(row.id, status, draftNote);
+                          }
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                    >
+                      {saving && <LoaderCircle className="animate-spin" />}
+                      Save review
+                    </Button>
+                    {row.reconciliation?.history.length ? (
+                      <div className="mt-5 rounded-xl border bg-muted/20 p-4">
+                        <p className="text-sm font-semibold">Audit history</p>
+                        <div className="mt-3 space-y-3">
+                          {[...row.reconciliation.history]
+                            .reverse()
+                            .map((event) => (
+                              <div key={event.id} className="text-xs leading-5">
+                                <p className="font-medium">
+                                  {pairDispositionLabels[event.previous]} →{" "}
+                                  {pairDispositionLabels[event.next]}
+                                </p>
+                                <p className="text-muted-foreground">
+                                  {new Date(event.timestamp).toLocaleString()} ·{" "}
+                                  {event.origin === "analyst"
+                                    ? "Analyst"
+                                    : event.origin}
+                                </p>
+                                {event.note && (
+                                  <p className="mt-1 whitespace-pre-wrap">
+                                    {event.note}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    ) : null}
+                    {pairWarningAcknowledgements.length > 0 && (
+                      <div className="mt-5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+                        <p className="text-sm font-semibold">
+                          Warning acknowledgement audit
+                        </p>
+                        <div className="mt-3 space-y-3">
+                          {[...pairWarningAcknowledgements]
+                            .reverse()
+                            .map((acknowledgement) => (
+                              <div
+                                key={acknowledgement.id}
+                                className="text-xs leading-5"
+                              >
+                                <p className="font-medium">
+                                  Exact-match evidence warning acknowledged
+                                </p>
+                                <p className="text-muted-foreground">
+                                  {new Date(
+                                    acknowledgement.timestamp,
+                                  ).toLocaleString()}
+                                </p>
+                                <p className="mt-1 whitespace-pre-wrap">
+                                  {acknowledgement.note}
+                                </p>
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </ScrollArea>
-          </>
-        )}
-      </SheetContent>
-    </Sheet>
+              </ScrollArea>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+      {onExclude && (
+        <ExclusionDialog
+          target={exclusionTarget}
+          onClose={() => setExclusionTarget(undefined)}
+          onSave={onExclude}
+        />
+      )}
+    </>
   );
 }

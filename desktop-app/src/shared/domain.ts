@@ -208,6 +208,60 @@ export type PairReconciliation = {
   confirmed: boolean;
   note: string;
   history: ReviewEvent[];
+  requiresReconfirmation?: boolean;
+  supersededDisposition?: PairDisposition;
+  evidenceChangedAt?: string;
+  evidenceChangeExclusionId?: string;
+};
+
+export type ExclusionReason =
+  | "incorrect-identification"
+  | "below-confidence-threshold"
+  | "incorrect-protein-assignment"
+  | "reverse-decoy"
+  | "common-contaminant"
+  | "product-related-protein"
+  | "digestion-enzyme"
+  | "out-of-analysis-scope"
+  | "other";
+
+export type ExclusionTargetType = "peptide-evidence" | "protein-group";
+
+export type ExclusionRecord = {
+  id: string;
+  targetType: ExclusionTargetType;
+  side: DatabaseSide;
+  proteinId: string;
+  proteinAccessions: string[];
+  peptideKey?: string;
+  peptideSequence?: string;
+  peptideModifiedSequence?: string;
+  peptideStart?: number;
+  peptideEnd?: number;
+  peptideTotalArea?: number;
+  reason: ExclusionReason;
+  note: string;
+  createdAt: string;
+  active: boolean;
+  restoredAt?: string;
+  restorationNote?: string;
+  affectedPairIds: string[];
+  resultingPeptideCount?: number;
+  proteinRemoved: boolean;
+};
+
+export type ExclusionRequest = {
+  targetType: ExclusionTargetType;
+  side: DatabaseSide;
+  proteinId: string;
+  peptideKey?: string;
+  reason: ExclusionReason;
+  note: string;
+};
+
+export type ExclusionState = {
+  records: ExclusionRecord[];
+  includedProteinIds: { old: string[]; new: string[] };
 };
 
 export type ProteinReconciliationOutcome =
@@ -278,6 +332,12 @@ export type ComparisonRow = {
   reviewStatus: ReviewStatus;
   reviewNote: string;
   reconciliation?: PairReconciliation;
+  active?: boolean;
+  inactiveReason?:
+    | "protein-excluded"
+    | "below-minimum-peptides"
+    | "candidate-evidence-removed";
+  generatedByExclusion?: boolean;
 };
 
 export type AssessmentCounts = {
@@ -320,6 +380,7 @@ export type ComparisonProject = {
   rows: ComparisonRow[];
   reconciliation?: ReconciliationProjection;
   warningAcknowledgements?: WarningAcknowledgement[];
+  exclusions?: ExclusionState;
 };
 
 export type AnyComparisonProject = ComparisonProject | LegacyComparisonProject;
