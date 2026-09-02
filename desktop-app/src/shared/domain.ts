@@ -10,6 +10,111 @@ export type PeptideEvidence = {
   end: number;
   totalArea: number;
   proteotypic: boolean;
+  intensityObservationCount?: number;
+  minimumIntensity?: number;
+  maximumIntensity?: number;
+  occurrences?: Array<{
+    start: number;
+    end: number;
+    previousAminoAcid?: string;
+    nextAminoAcid?: string;
+  }>;
+};
+
+export type InputSourceFormat = "skyline" | "proteinpilot";
+
+export type NormalizationSettings = {
+  confidenceThreshold: number;
+  minimumPeptideLength: number;
+  confidenceInclusive: true;
+  intensityAggregation: "mean";
+  upstreamFiltered: boolean;
+  upstreamFilteringNote: string;
+};
+
+export type NormalizationReviewCategory =
+  | "reverse-decoy"
+  | "other-decoy"
+  | "common-contaminant"
+  | "digestion-enzyme"
+  | "product-related"
+  | "quantitation-standard"
+  | "accession-resolution"
+  | "other-non-hcp"
+  | "unknown";
+
+export type NormalizationReviewDisposition =
+  | "exclude-evidence"
+  | "keep-cho-only"
+  | "exclude-cho-proteins"
+  | "retain-quantitation-standard";
+
+export type NormalizationReviewItem = {
+  id: string;
+  side: DatabaseSide;
+  kind: "reverse-decoy" | "non-fasta" | "mixed-assignment";
+  accessionField: string;
+  names: string;
+  choAccessions: string[];
+  externalAccessions: string[];
+  rowCount: number;
+  distinctPeptideCount: number;
+  suggestedCategory: NormalizationReviewCategory;
+  suggestedDisposition: NormalizationReviewDisposition;
+};
+
+export type NormalizationReviewDecision = {
+  itemId: string;
+  category: NormalizationReviewCategory;
+  disposition: NormalizationReviewDisposition;
+  note: string;
+};
+
+export type NormalizationSideSummary = {
+  side: DatabaseSide;
+  resultFileName: string;
+  fastaFileName: string;
+  rowsRead: number;
+  confidenceAcceptedRows: number;
+  shortPeptideRows: number;
+  acceptedChoRows: number;
+  reverseDecoyRows: number;
+  nonFastaRows: number;
+  mixedAssignmentRows: number;
+  fastaEntries: number;
+  fastaChoEntries: number;
+  sequenceMismatchRows: number;
+  reviewItemCount: number;
+};
+
+export type NormalizationQuantitationStandardObservation = {
+  side: DatabaseSide;
+  reviewItemId: string;
+  sourceRow: number;
+  accessionField: string;
+  names: string;
+  peptideSequence: string;
+  modifications: string;
+  confidence: number;
+  intensity: number;
+};
+
+export type NormalizationPreview = {
+  format: "proteinpilot";
+  settings: NormalizationSettings;
+  old: NormalizationSideSummary;
+  new: NormalizationSideSummary;
+  reviewItems: NormalizationReviewItem[];
+};
+
+export type NormalizationProvenance = NormalizationPreview & {
+  completedAt: string;
+  decisions: NormalizationReviewDecision[];
+  oldResultSha256: string;
+  newResultSha256: string;
+  oldFastaSha256: string;
+  newFastaSha256: string;
+  quantitationStandards: NormalizationQuantitationStandardObservation[];
 };
 
 export type ProteinGroup = {
@@ -38,6 +143,14 @@ export type ImportSummary = {
   sequenceGroups: number;
   warnings: string[];
   fileSha256?: string;
+  sourceFormat?: InputSourceFormat;
+  fastaFileName?: string;
+  fastaSha256?: string;
+  confidenceAcceptedRows?: number;
+  shortPeptideRows?: number;
+  reverseDecoyRows?: number;
+  nonFastaRows?: number;
+  mixedAssignmentRows?: number;
 };
 
 export type ParsedDatabase = {
@@ -381,6 +494,7 @@ export type ComparisonProject = {
   reconciliation?: ReconciliationProjection;
   warningAcknowledgements?: WarningAcknowledgement[];
   exclusions?: ExclusionState;
+  normalization?: NormalizationProvenance;
 };
 
 export type AnyComparisonProject = ComparisonProject | LegacyComparisonProject;

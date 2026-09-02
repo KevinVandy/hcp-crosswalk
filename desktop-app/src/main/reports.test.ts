@@ -231,6 +231,101 @@ describe("complete Excel report", () => {
     expect(warnings.getCell("E2").value).toBe("OLD-1");
   });
 
+  it("reports ProteinPilot normalization, review decisions, and retained standards", async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), "hcp-normalization-report-"),
+    );
+    directories.push(directory);
+    const destination = join(directory, "normalization.xlsx");
+    const normalized = project();
+    const sideSummary = (side: "old" | "new") => ({
+      side,
+      resultFileName: `${side}.txt`,
+      fastaFileName: `${side}.fasta`,
+      rowsRead: 10,
+      confidenceAcceptedRows: 8,
+      shortPeptideRows: 1,
+      acceptedChoRows: 6,
+      reverseDecoyRows: 1,
+      nonFastaRows: 1,
+      mixedAssignmentRows: 0,
+      fastaEntries: 2,
+      fastaChoEntries: 2,
+      sequenceMismatchRows: 0,
+      reviewItemCount: 1,
+    });
+    normalized.normalization = {
+      format: "proteinpilot",
+      settings: {
+        confidenceThreshold: 95,
+        minimumPeptideLength: 6,
+        confidenceInclusive: true,
+        intensityAggregation: "mean",
+        upstreamFiltered: true,
+        upstreamFilteringNote: "Product proteins removed upstream.",
+      },
+      old: sideSummary("old"),
+      new: sideSummary("new"),
+      reviewItems: [
+        {
+          id: "old:non-fasta:1",
+          side: "old",
+          kind: "non-fasta",
+          accessionField: "STANDARD-1",
+          names: "Quantitation standard",
+          choAccessions: [],
+          externalAccessions: ["STANDARD-1"],
+          rowCount: 1,
+          distinctPeptideCount: 1,
+          suggestedCategory: "unknown",
+          suggestedDisposition: "exclude-evidence",
+        },
+      ],
+      completedAt: "2026-09-01T20:00:00.000Z",
+      decisions: [
+        {
+          itemId: "old:non-fasta:1",
+          category: "quantitation-standard",
+          disposition: "retain-quantitation-standard",
+          note: "Known spike-in standard.",
+        },
+      ],
+      oldResultSha256: "old-result",
+      newResultSha256: "new-result",
+      oldFastaSha256: "old-fasta",
+      newFastaSha256: "new-fasta",
+      quantitationStandards: [
+        {
+          side: "old",
+          reviewItemId: "old:non-fasta:1",
+          sourceRow: 12,
+          accessionField: "STANDARD-1",
+          names: "Quantitation standard",
+          peptideSequence: "PEPTIDE",
+          modifications: "",
+          confidence: 99,
+          intensity: 1234,
+        },
+      ],
+    };
+
+    await writeComparisonWorkbook(normalized, destination);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(destination);
+    expect(
+      workbook.getWorksheet("Normalization Summary")?.getCell("B2").value,
+    ).toBe("ProteinPilot Peptide Summary");
+    expect(workbook.getWorksheet("Import Review")?.getCell("J2").value).toBe(
+      "quantitation-standard",
+    );
+    expect(
+      workbook.getWorksheet("Quantitation Standards")?.getCell("F2").value,
+    ).toBe("PEPTIDE");
+    expect(
+      workbook.getWorksheet("Settings and Provenance")?.getColumn(1).values,
+    ).toContain("Minimum confidence (%)");
+  });
+
   it("reports protein exclusions while preserving original-search counts", async () => {
     const directory = await mkdtemp(
       join(tmpdir(), "hcp-report-exclusion-test-"),

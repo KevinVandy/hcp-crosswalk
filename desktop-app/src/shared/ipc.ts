@@ -3,6 +3,10 @@ import type {
   AnyComparisonProject,
   ComparisonProject,
   ExclusionRequest,
+  InputSourceFormat,
+  NormalizationPreview,
+  NormalizationReviewDecision,
+  NormalizationSettings,
   PairDisposition,
   StoredComparisonSummary,
 } from "./domain";
@@ -13,15 +17,36 @@ export type WorkbookSelection = {
   size: number;
 };
 
+export type InputFileKind = "skyline" | "proteinpilot" | "fasta";
+
 export type AnalysisRequest = {
   oldPath: string;
   newPath: string;
   settings: AnalysisSettings;
+  inputFormat?: InputSourceFormat;
+  oldFastaPath?: string;
+  newFastaPath?: string;
+  normalizationSettings?: NormalizationSettings;
+  normalizationDecisions?: NormalizationReviewDecision[];
+};
+
+export type NormalizationPreviewRequest = {
+  oldPath: string;
+  newPath: string;
+  oldFastaPath: string;
+  newFastaPath: string;
+  settings: NormalizationSettings;
 };
 
 export type AnalysisProgress = {
   jobId: string;
-  phase: "reading" | "parsing-old" | "parsing-new" | "aligning" | "saving";
+  phase:
+    | "reading"
+    | "normalizing"
+    | "parsing-old"
+    | "parsing-new"
+    | "aligning"
+    | "saving";
   percent: number;
   message: string;
 };
@@ -67,6 +92,12 @@ export type TableExportFormat = "xlsx" | "csv" | "pdf";
 
 export type DesktopApi = {
   selectWorkbook: () => Promise<WorkbookSelection | undefined>;
+  selectInputFile: (
+    kind: InputFileKind,
+  ) => Promise<WorkbookSelection | undefined>;
+  previewNormalization: (
+    request: NormalizationPreviewRequest,
+  ) => Promise<NormalizationPreview>;
   analyze: (request: AnalysisRequest) => Promise<AnalysisResponse>;
   cancelAnalysis: () => Promise<boolean>;
   onAnalysisProgress: (
@@ -134,6 +165,8 @@ export type DesktopApi = {
 
 export const ipcChannels = {
   selectWorkbook: "files:select-workbook",
+  selectInputFile: "files:select-input",
+  previewNormalization: "normalization:preview",
   analyze: "analysis:start",
   cancelAnalysis: "analysis:cancel",
   analysisProgress: "analysis:progress",
@@ -162,12 +195,26 @@ export const ipcChannels = {
 } as const;
 
 export type WorkerAnalysisRequest = AnalysisRequest & {
+  mode?: "analyze";
   jobId: string;
   blastBinDirectory?: string;
   appVersion?: string;
 };
 
+export type WorkerNormalizationPreviewRequest = NormalizationPreviewRequest & {
+  mode: "preview";
+  jobId: string;
+};
+
+export type WorkerRequest =
+  WorkerAnalysisRequest | WorkerNormalizationPreviewRequest;
+
 export type WorkerMessage =
   | { type: "progress"; progress: AnalysisProgress }
+  | {
+      type: "preview-complete";
+      jobId: string;
+      preview: NormalizationPreview;
+    }
   | { type: "complete"; jobId: string; project: ComparisonProject }
   | { type: "error"; jobId: string; message: string; stack?: string };

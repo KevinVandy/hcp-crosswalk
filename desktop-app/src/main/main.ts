@@ -28,6 +28,8 @@ import type {
   AnalysisProgress,
   AnalysisRequest,
   DesktopDiagnostics,
+  InputFileKind,
+  NormalizationPreviewRequest,
   PdfReportRequest,
   WorkerMessage,
 } from "../shared/ipc";
@@ -268,11 +270,99 @@ function registerIpc() {
   });
 
   ipcMain.handle(
+    ipcChannels.selectInputFile,
+    async (_event, kind: InputFileKind) => {
+      const configuration = {
+        skyline: {
+          title: "Choose a Skyline results workbook",
+          filters: [{ name: "Excel workbooks", extensions: ["xlsx"] }],
+        },
+        proteinpilot: {
+          title: "Choose a ProteinPilot Peptide Summary",
+          filters: [
+            { name: "ProteinPilot text results", extensions: ["txt", "tsv"] },
+          ],
+        },
+        fasta: {
+          title: "Choose a clean CHO FASTA",
+          filters: [
+            { name: "FASTA sequences", extensions: ["fasta", "fa", "faa"] },
+          ],
+        },
+      }[kind];
+      const result = await dialog.showOpenDialog(mainWindow!, {
+        title: configuration.title,
+        properties: ["openFile"],
+        filters: configuration.filters,
+      });
+      const selectedPath = result.filePaths[0];
+      if (result.canceled || !selectedPath) return undefined;
+      const information = await stat(selectedPath);
+      return {
+        path: selectedPath,
+        name: path.basename(selectedPath),
+        size: information.size,
+      };
+    },
+  );
+
+  ipcMain.handle(
+    ipcChannels.previewNormalization,
+    async (event, request: NormalizationPreviewRequest) => {
+      if (activeAnalysis) throw new Error("A comparison is already running.");
+      const jobId = crypto.randomUUID();
+      const worker = new Worker(path.join(__dirname, "analysis-worker.js"));
+      activeAnalysis = { jobId, worker };
+      return new Promise<import("../shared/domain").NormalizationPreview>(
+        (resolve, reject) => {
+          let settled = false;
+          const finish = (message: WorkerMessage) => {
+            if (message.type === "progress") {
+              event.sender.send(ipcChannels.analysisProgress, message.progress);
+              return;
+            }
+            if (message.jobId !== jobId || settled) return;
+            settled = true;
+            if (message.type === "preview-complete") resolve(message.preview);
+            else if (message.type === "error")
+              reject(new Error(message.message));
+            else
+              reject(
+                new Error(
+                  "Normalization preview returned an unexpected result.",
+                ),
+              );
+            activeAnalysis = undefined;
+            void worker.terminate();
+          };
+          worker.on("message", finish);
+          worker.once("error", (error) => {
+            if (!settled) reject(error);
+            activeAnalysis = undefined;
+          });
+          worker.once("exit", (code) => {
+            if (!settled)
+              reject(
+                new Error(
+                  code === 0
+                    ? "Normalization worker exited before returning a result."
+                    : `Normalization worker exited with code ${code}.`,
+                ),
+              );
+            activeAnalysis = undefined;
+          });
+          worker.postMessage({ ...request, mode: "preview", jobId });
+        },
+      );
+    },
+  );
+
+  ipcMain.handle(
     ipcChannels.analyze,
     async (event, request: AnalysisRequest) => {
       if (activeAnalysis) throw new Error("A comparison is already running.");
       if (!request.oldPath || !request.newPath)
-        throw new Error("Choose both Old and New workbooks.");
+        throw new Error("Choose both Old and New search-result files.");
       const jobId = crypto.randomUUID();
       const worker = new Worker(path.join(__dirname, "analysis-worker.js"));
       activeAnalysis = { jobId, worker };
@@ -288,7 +378,7 @@ function registerIpc() {
           settled = true;
           if (message.type === "error") {
             reject(new Error(message.message));
-          } else {
+          } else if (message.type === "complete") {
             const progress: AnalysisProgress = {
               jobId,
               phase: "saving",
@@ -304,7 +394,10 @@ function registerIpc() {
             } catch (error) {
               reject(error);
             }
-          }
+          } else
+            reject(
+              new Error("Analysis returned an unexpected preview result."),
+            );
           activeAnalysis = undefined;
           void worker.terminate();
         };

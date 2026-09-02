@@ -124,6 +124,22 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       "Original Search Summary",
       "Counts from each imported search before cross-database reconciliation.",
     ],
+    ...(project.normalization
+      ? [
+          [
+            "Normalization Summary",
+            "ProteinPilot thresholds, clean-FASTA scope, conditioning counts, and declared upstream processing.",
+          ],
+          [
+            "Import Review",
+            "Every flagged decoy, non-FASTA, and mixed-species assignment with its confirmed disposition.",
+          ],
+          [
+            "Quantitation Standards",
+            "ProteinPilot observations retained separately for future quantitation; these do not contribute to HCP counts or reconciliation.",
+          ],
+        ]
+      : []),
     [
       "Old Search Proteins",
       "Protein sequence groups and LC-MS measurements retained from the Old search.",
@@ -231,13 +247,13 @@ function addOriginalSearchSummary(
       "Input rows read",
       old.summary.rowsRead,
       next.summary.rowsRead,
-      "Data rows read from the selected Skyline worksheet.",
+      "Data rows read from the selected native search result source.",
     ],
     [
       "Identified input rows",
       old.summary.identifiedRows,
       next.summary.identifiedRows,
-      "Rows containing an identified protein and usable sequence information.",
+      "Rows accepted into protein evidence after source-specific normalization and sequence validation.",
     ],
     [
       "Proteins before minimum-peptide filter",
@@ -285,6 +301,172 @@ function addOriginalSearchSummary(
   for (const values of metrics) sheet.addRow(values);
   sheet.getColumn("old").numFmt = "#,##0";
   sheet.getColumn("new").numFmt = "#,##0";
+}
+
+function addNormalizationSheets(
+  workbook: ExcelJS.Workbook,
+  project: ComparisonProject,
+) {
+  const normalization = project.normalization;
+  if (!normalization) return;
+  const summary = workbook.addWorksheet("Normalization Summary");
+  configureSheet(summary, [
+    { header: "Metric", key: "metric", width: 42 },
+    { header: "Old search", key: "old", width: 24 },
+    { header: "New search", key: "new", width: 24 },
+    { header: "Definition", key: "definition", width: 90 },
+  ]);
+  const rows: Array<[string, string | number, string | number, string]> = [
+    [
+      "Source format",
+      "ProteinPilot Peptide Summary",
+      "ProteinPilot Peptide Summary",
+      "Native tab-delimited source files as provided to HCP Crosswalk.",
+    ],
+    [
+      "Minimum confidence (%)",
+      normalization.settings.confidenceThreshold,
+      normalization.settings.confidenceThreshold,
+      "Inclusive user-selected threshold fixed when normalization was finalized.",
+    ],
+    [
+      "Minimum peptide length (aa)",
+      normalization.settings.minimumPeptideLength,
+      normalization.settings.minimumPeptideLength,
+      "Inclusive unmodified-sequence length fixed when normalization was finalized.",
+    ],
+    [
+      "Intensity aggregation",
+      "Arithmetic mean",
+      "Arithmetic mean",
+      "Mean ProteinPilot Intensity (Peptide) per protein sequence group and unmodified peptide sequence.",
+    ],
+    [
+      "Source rows read",
+      normalization.old.rowsRead,
+      normalization.new.rowsRead,
+      "All data rows in each supplied Peptide Summary.",
+    ],
+    [
+      "Rows meeting confidence",
+      normalization.old.confidenceAcceptedRows,
+      normalization.new.confidenceAcceptedRows,
+      "Rows meeting the inclusive confidence threshold before other conditioning.",
+    ],
+    [
+      "Rows below minimum peptide length",
+      normalization.old.shortPeptideRows,
+      normalization.new.shortPeptideRows,
+      "Rows retained in provenance but excluded from HCP evidence.",
+    ],
+    [
+      "Reverse-decoy rows",
+      normalization.old.reverseDecoyRows,
+      normalization.new.reverseDecoyRows,
+      "Rows flagged from RRRRR accessions or REVERSED names.",
+    ],
+    [
+      "Non-FASTA rows",
+      normalization.old.nonFastaRows,
+      normalization.new.nonFastaRows,
+      "Rows assigned only to proteins absent from the clean CHO FASTA.",
+    ],
+    [
+      "Mixed CHO/non-FASTA rows",
+      normalization.old.mixedAssignmentRows,
+      normalization.new.mixedAssignmentRows,
+      "Rows requiring an explicit decision because the assignment mixes clean-FASTA CHO and external accessions.",
+    ],
+    [
+      "Clean FASTA entries",
+      normalization.old.fastaChoEntries,
+      normalization.new.fastaChoEntries,
+      "Authoritative Cricetulus griseus entries carrying OX=10029.",
+    ],
+    [
+      "Sequence-mismatch rows",
+      normalization.old.sequenceMismatchRows,
+      normalization.new.sequenceMismatchRows,
+      "Threshold-passing CHO rows whose peptide could not be located in the referenced FASTA sequence.",
+    ],
+    [
+      "Upstream filtering declared",
+      normalization.settings.upstreamFiltered ? "Yes" : "No",
+      normalization.settings.upstreamFiltered ? "Yes" : "No",
+      normalization.settings.upstreamFilteringNote ||
+        "No upstream filtering note supplied.",
+    ],
+  ];
+  for (const row of rows) summary.addRow(row);
+
+  const review = workbook.addWorksheet("Import Review");
+  configureSheet(review, [
+    { header: "Side", key: "side", width: 12 },
+    { header: "Review ID", key: "id", width: 32 },
+    { header: "Flag type", key: "kind", width: 22 },
+    { header: "Reported accessions", key: "accessions", width: 70 },
+    { header: "Reported names", key: "names", width: 80 },
+    { header: "CHO FASTA accessions", key: "cho", width: 45 },
+    { header: "External accessions", key: "external", width: 45 },
+    { header: "Source rows", key: "rows", width: 14 },
+    { header: "Distinct peptides", key: "peptides", width: 18 },
+    { header: "Confirmed category", key: "category", width: 28 },
+    { header: "Confirmed disposition", key: "disposition", width: 36 },
+    { header: "Audit note", key: "note", width: 70 },
+  ]);
+  const decisions = new Map(
+    normalization.decisions.map((decision) => [decision.itemId, decision]),
+  );
+  for (const item of normalization.reviewItems) {
+    const decision = decisions.get(item.id);
+    review.addRow({
+      side: item.side === "old" ? "Old" : "New",
+      id: item.id,
+      kind: item.kind,
+      accessions: item.accessionField,
+      names: item.names,
+      cho: joinOrNull(item.choAccessions),
+      external: joinOrNull(item.externalAccessions),
+      rows: item.rowCount,
+      peptides: item.distinctPeptideCount,
+      category: decision?.category ?? null,
+      disposition: decision?.disposition ?? null,
+      note: decision?.note ?? null,
+    });
+  }
+  for (const key of ["rows", "peptides"])
+    review.getColumn(key).numFmt = "#,##0";
+
+  const standards = workbook.addWorksheet("Quantitation Standards");
+  configureSheet(standards, [
+    { header: "Side", key: "side", width: 12 },
+    { header: "Review ID", key: "reviewId", width: 32 },
+    { header: "Source row", key: "sourceRow", width: 15 },
+    { header: "Reported accessions", key: "accessions", width: 65 },
+    { header: "Reported names", key: "names", width: 75 },
+    { header: "Peptide sequence", key: "sequence", width: 28 },
+    { header: "Modifications", key: "modifications", width: 48 },
+    { header: "Confidence (%)", key: "confidence", width: 18 },
+    { header: "Intensity (Peptide)", key: "intensity", width: 22 },
+    { header: "HCP analysis status", key: "status", width: 28 },
+  ]);
+  for (const observation of normalization.quantitationStandards ?? []) {
+    standards.addRow({
+      side: observation.side === "old" ? "Old" : "New",
+      reviewId: observation.reviewItemId,
+      sourceRow: observation.sourceRow,
+      accessions: observation.accessionField,
+      names: observation.names,
+      sequence: observation.peptideSequence,
+      modifications: observation.modifications || null,
+      confidence: observation.confidence,
+      intensity: observation.intensity,
+      status: "Excluded from HCP reconciliation",
+    });
+  }
+  standards.getColumn("sourceRow").numFmt = "#,##0";
+  standards.getColumn("confidence").numFmt = "0.0";
+  standards.getColumn("intensity").numFmt = "0.000E+00";
 }
 
 function addReconciledSummary(
@@ -522,6 +704,10 @@ function addSearchPeptideSheet(
     { header: "Last position", key: "end", width: 16 },
     { header: "Length (aa)", key: "length", width: 14 },
     { header: "Total Area", key: "area", width: 18 },
+    { header: "Intensity observations", key: "observations", width: 22 },
+    { header: "Minimum intensity", key: "minimumIntensity", width: 20 },
+    { header: "Maximum intensity", key: "maximumIntensity", width: 20 },
+    { header: "All sequence positions", key: "occurrences", width: 48 },
     { header: "Proteotypic", key: "proteotypic", width: 14 },
   ]);
   for (const protein of database.proteins) {
@@ -535,13 +721,23 @@ function addSearchPeptideSheet(
         end: peptide.end,
         length: peptide.sequence.length,
         area: peptide.totalArea,
+        observations: peptide.intensityObservationCount ?? 1,
+        minimumIntensity: peptide.minimumIntensity ?? peptide.totalArea,
+        maximumIntensity: peptide.maximumIntensity ?? peptide.totalArea,
+        occurrences: peptide.occurrences
+          ?.map(
+            (occurrence) =>
+              `${occurrence.previousAminoAcid ?? "-"}.${occurrence.start}-${occurrence.end}.${occurrence.nextAminoAcid ?? "-"}`,
+          )
+          .join("; "),
         proteotypic: peptide.proteotypic ? "Yes" : "No",
       });
     }
   }
-  for (const key of ["start", "end", "length"])
+  for (const key of ["start", "end", "length", "observations"])
     sheet.getColumn(key).numFmt = "#,##0";
-  sheet.getColumn("area").numFmt = "0.000E+00";
+  for (const key of ["area", "minimumIntensity", "maximumIntensity"])
+    sheet.getColumn(key).numFmt = "0.000E+00";
 }
 
 function addProteinCrosswalk(
@@ -970,6 +1166,36 @@ function addSettings(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     ["Project schema", project.version],
     ["Algorithm version", project.provenance.algorithmVersion],
     ["App version", project.provenance.appVersion ?? null],
+    ["Input format", project.normalization?.format ?? "skyline"],
+    ...(project.normalization
+      ? [
+          ["Normalization completed", project.normalization.completedAt],
+          [
+            "Minimum confidence (%)",
+            project.normalization.settings.confidenceThreshold,
+          ],
+          [
+            "Minimum peptide length (aa)",
+            project.normalization.settings.minimumPeptideLength,
+          ],
+          [
+            "Intensity aggregation",
+            project.normalization.settings.intensityAggregation,
+          ],
+          [
+            "Upstream filtering declared",
+            project.normalization.settings.upstreamFiltered ? "Yes" : "No",
+          ],
+          [
+            "Upstream filtering note",
+            project.normalization.settings.upstreamFilteringNote || null,
+          ],
+          ["Old FASTA", project.normalization.old.fastaFileName],
+          ["Old FASTA SHA-256", project.normalization.oldFastaSha256],
+          ["New FASTA", project.normalization.new.fastaFileName],
+          ["New FASTA SHA-256", project.normalization.newFastaSha256],
+        ]
+      : []),
     ...Object.entries(project.settings),
     ...Object.entries(project.engine.parameters).map(([key, value]) => [
       `BLAST ${key}`,
@@ -1281,6 +1507,7 @@ export async function writeComparisonWorkbook(
   workbook.calcProperties.fullCalcOnLoad = true;
   addSummary(workbook, project);
   addOriginalSearchSummary(workbook, project);
+  addNormalizationSheets(workbook, project);
   addSearchProteinSheet(workbook, project, "old");
   addSearchProteinSheet(workbook, project, "new");
   addSearchPeptideSheet(workbook, project, "old");

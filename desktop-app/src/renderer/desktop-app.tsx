@@ -50,6 +50,12 @@ import { balancedSettings } from "@shared/domain";
 import type {
   AnalysisSettings,
   ComparisonProject,
+  InputSourceFormat,
+  NormalizationPreview,
+  NormalizationReviewCategory,
+  NormalizationReviewDecision,
+  NormalizationReviewDisposition,
+  NormalizationSettings,
   PairDisposition,
   ExclusionRequest,
   StoredComparisonSummary,
@@ -86,12 +92,14 @@ function FileChoice({
   description,
   selection,
   onChoose,
+  emptyHint = "Choose an .xlsx workbook",
 }: {
   label: string;
   tooltip: string;
   description: string;
   selection?: WorkbookSelection;
   onChoose: () => void;
+  emptyHint?: string;
 }) {
   return (
     <button
@@ -124,7 +132,7 @@ function FileChoice({
         <span className="mt-1 block truncate text-xs text-muted-foreground">
           {selection
             ? `${formatBytes(selection.size)} · ${selection.path}`
-            : "Choose an .xlsx workbook"}
+            : emptyHint}
         </span>
       </span>
       <FolderOpen className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
@@ -181,6 +189,38 @@ function SettingSlider({
   );
 }
 
+const defaultNormalizationSettings: NormalizationSettings = {
+  confidenceThreshold: 95,
+  minimumPeptideLength: 6,
+  confidenceInclusive: true,
+  intensityAggregation: "mean",
+  upstreamFiltered: false,
+  upstreamFilteringNote: "",
+};
+
+const normalizationCategoryLabels: Record<NormalizationReviewCategory, string> =
+  {
+    "reverse-decoy": "Reverse decoy",
+    "other-decoy": "Other decoy",
+    "common-contaminant": "Common contaminant",
+    "digestion-enzyme": "Digestion enzyme",
+    "product-related": "Product-related protein",
+    "quantitation-standard": "Quantitation standard",
+    "accession-resolution": "Accession-resolution issue",
+    "other-non-hcp": "Other non-HCP protein",
+    unknown: "Unknown",
+  };
+
+const normalizationDispositionLabels: Record<
+  NormalizationReviewDisposition,
+  string
+> = {
+  "exclude-evidence": "Exclude this evidence",
+  "keep-cho-only": "Keep only clean-FASTA CHO assignments",
+  "exclude-cho-proteins": "Exclude the listed CHO proteins",
+  "retain-quantitation-standard": "Retain separately as quantitation standard",
+};
+
 function NewComparisonWorkspace({
   diagnostics,
   onCompleted,
@@ -188,8 +228,18 @@ function NewComparisonWorkspace({
   diagnostics?: DesktopDiagnostics;
   onCompleted: (comparisonId: string) => void;
 }) {
+  const [inputFormat, setInputFormat] = useState<InputSourceFormat>("skyline");
   const [oldFile, setOldFile] = useState<WorkbookSelection>();
   const [newFile, setNewFile] = useState<WorkbookSelection>();
+  const [oldFasta, setOldFasta] = useState<WorkbookSelection>();
+  const [newFasta, setNewFasta] = useState<WorkbookSelection>();
+  const [normalizationSettings, setNormalizationSettings] =
+    useState<NormalizationSettings>(defaultNormalizationSettings);
+  const [normalizationPreview, setNormalizationPreview] =
+    useState<NormalizationPreview>();
+  const [normalizationDecisions, setNormalizationDecisions] = useState<
+    Record<string, NormalizationReviewDecision>
+  >({});
   const [settings, setSettings] = useState<AnalysisSettings>(balancedSettings);
   const [progress, setProgress] = useState<AnalysisProgress>();
   const [running, setRunning] = useState(false);
@@ -198,13 +248,131 @@ function NewComparisonWorkspace({
 
   useEffect(() => window.hcpCrosswalk.onAnalysisProgress(setProgress), []);
 
-  const choose = async (side: "old" | "new") => {
-    const selected = await window.hcpCrosswalk.selectWorkbook();
-    if (selected) side === "old" ? setOldFile(selected) : setNewFile(selected);
+  const invalidatePreview = () => {
+    setNormalizationPreview(undefined);
+    setNormalizationDecisions({});
+  };
+
+  const choose = async (
+    side: "old" | "new",
+    kind: "results" | "fasta" = "results",
+  ) => {
+    const selected = await window.hcpCrosswalk.selectInputFile(
+      kind === "fasta" ? "fasta" : inputFormat,
+    );
+    if (!selected) return;
+    if (kind === "fasta")
+      side === "old" ? setOldFasta(selected) : setNewFasta(selected);
+    else side === "old" ? setOldFile(selected) : setNewFile(selected);
+    invalidatePreview();
+  };
+
+  const changeInputFormat = (format: InputSourceFormat) => {
+    setInputFormat(format);
+    setOldFile(undefined);
+    setNewFile(undefined);
+    setOldFasta(undefined);
+    setNewFasta(undefined);
+    invalidatePreview();
+  };
+
+  const updateNormalizationSettings = (
+    update: Partial<NormalizationSettings>,
+  ) => {
+    setNormalizationSettings((current) => ({ ...current, ...update }));
+    invalidatePreview();
+  };
+
+  const previewNormalization = async () => {
+    if (!oldFile || !newFile || !oldFasta || !newFasta) return;
+    if (
+      normalizationSettings.upstreamFiltered &&
+      !normalizationSettings.upstreamFilteringNote.trim()
+    ) {
+      setError(
+        "Describe the upstream filtering before reviewing normalization.",
+      );
+      return;
+    }
+    setRunning(true);
+    setError(undefined);
+    setProgress({
+      jobId: "pending",
+      phase: "normalizing",
+      percent: 1,
+      message: "Starting normalization preview",
+    });
+    try {
+      const preview = await window.hcpCrosswalk.previewNormalization({
+        oldPath: oldFile.path,
+        newPath: newFile.path,
+        oldFastaPath: oldFasta.path,
+        newFastaPath: newFasta.path,
+        settings: normalizationSettings,
+      });
+      setNormalizationPreview(preview);
+      setNormalizationDecisions({});
+      toast.success("Normalization preview ready");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setRunning(false);
+      setProgress(undefined);
+    }
+  };
+
+  const confirmSuggestedDecisions = () => {
+    if (!normalizationPreview) return;
+    setNormalizationDecisions((current) =>
+      Object.fromEntries(
+        normalizationPreview.reviewItems.map((item) => [
+          item.id,
+          current[item.id] ?? {
+            itemId: item.id,
+            category: item.suggestedCategory,
+            disposition: item.suggestedDisposition,
+            note: "Confirmed during import normalization.",
+          },
+        ]),
+      ),
+    );
+  };
+
+  const updateDecision = (
+    itemId: string,
+    update: Partial<NormalizationReviewDecision>,
+  ) => {
+    const item = normalizationPreview?.reviewItems.find(
+      (candidate) => candidate.id === itemId,
+    );
+    if (!item) return;
+    setNormalizationDecisions((current) => ({
+      ...current,
+      [itemId]: {
+        itemId,
+        category: current[itemId]?.category ?? item.suggestedCategory,
+        disposition: current[itemId]?.disposition ?? item.suggestedDisposition,
+        note: current[itemId]?.note ?? "",
+        ...update,
+      },
+    }));
   };
 
   const run = async () => {
     if (!oldFile || !newFile) return;
+    if (
+      inputFormat === "proteinpilot" &&
+      (!oldFasta ||
+        !newFasta ||
+        !normalizationPreview ||
+        Object.keys(normalizationDecisions).length !==
+          normalizationPreview.reviewItems.length)
+    ) {
+      setError(
+        "Review the ProteinPilot normalization and confirm every flagged item before running the comparison.",
+      );
+      return;
+    }
     cancelRequested.current = false;
     setRunning(true);
     setError(undefined);
@@ -219,6 +387,15 @@ function NewComparisonWorkspace({
         oldPath: oldFile.path,
         newPath: newFile.path,
         settings,
+        inputFormat,
+        ...(inputFormat === "proteinpilot"
+          ? {
+              oldFastaPath: oldFasta!.path,
+              newFastaPath: newFasta!.path,
+              normalizationSettings,
+              normalizationDecisions: Object.values(normalizationDecisions),
+            }
+          : {}),
       });
       toast.success("Comparison saved");
       onCompleted(result.comparisonId);
@@ -247,11 +424,11 @@ function NewComparisonWorkspace({
           <Plus className="size-3" /> New comparison
         </Badge>
         <h1 className="text-2xl font-semibold tracking-tight">
-          Crosswalk two Skyline result sets
+          Crosswalk two proteomic search results
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Select the Old and New UniProt search workbooks. Parsing, peptide
-          grouping, and protein alignment stay on this computer.
+          Normalize Old and New search evidence, then compare the resulting
+          protein databases. All files and processing stay on this computer.
         </p>
       </div>
 
@@ -263,29 +440,396 @@ function NewComparisonWorkspace({
         </Alert>
       )}
 
+      <Card className="mb-5">
+        <CardHeader>
+          <CardTitle>Input format</CardTitle>
+          <CardDescription>
+            Each search-engine adapter produces the same internal HCP evidence
+            model.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-3">
+          <Button
+            type="button"
+            variant={inputFormat === "skyline" ? "default" : "outline"}
+            onClick={() => changeInputFormat("skyline")}
+          >
+            Skyline workbook
+          </Button>
+          <Button
+            type="button"
+            variant={inputFormat === "proteinpilot" ? "default" : "outline"}
+            onClick={() => changeInputFormat("proteinpilot")}
+          >
+            ProteinPilot Peptide Summary
+          </Button>
+        </CardContent>
+      </Card>
+
       <div className="grid gap-4 md:grid-cols-2">
         <FileChoice
           label="Old database search"
-          tooltip="Choose the Skyline export produced by searching the raw MS data against the older FASTA database. For a controlled comparison, the raw files and search settings should match the New search; only the protein database should differ."
-          description="UniProt Old Skyline results"
+          tooltip={`Choose the ${inputFormat === "skyline" ? "Skyline workbook" : "ProteinPilot Peptide Summary text export"} produced against the older protein database.`}
+          description={
+            inputFormat === "skyline"
+              ? "Old Skyline results"
+              : "Old ProteinPilot .txt results"
+          }
           selection={oldFile}
           onChoose={() => void choose("old")}
+          emptyHint={
+            inputFormat === "skyline"
+              ? "Choose an .xlsx workbook"
+              : "Choose a tab-delimited .txt file"
+          }
         />
         <FileChoice
           label="New database search"
-          tooltip="Choose the Skyline export produced from the same raw MS data and search settings, but using the newer FASTA database. The app treats this workbook as the New side of every cross-database match."
-          description="UniProt New Skyline results"
+          tooltip={`Choose the ${inputFormat === "skyline" ? "Skyline workbook" : "ProteinPilot Peptide Summary text export"} produced against the newer protein database.`}
+          description={
+            inputFormat === "skyline"
+              ? "New Skyline results"
+              : "New ProteinPilot .txt results"
+          }
           selection={newFile}
           onChoose={() => void choose("new")}
+          emptyHint={
+            inputFormat === "skyline"
+              ? "Choose an .xlsx workbook"
+              : "Choose a tab-delimited .txt file"
+          }
         />
+        {inputFormat === "proteinpilot" && (
+          <>
+            <FileChoice
+              label="Old clean CHO FASTA"
+              tooltip="This FASTA is the authoritative Old HCP scope. It must contain clean Cricetulus griseus entries (OX=10029) and no decoys, contaminants, enzymes, or product sequences."
+              description="Old UniProt or NCBI CHO FASTA"
+              selection={oldFasta}
+              onChoose={() => void choose("old", "fasta")}
+              emptyHint="Choose a .fasta, .fa, or .faa file"
+            />
+            <FileChoice
+              label="New clean CHO FASTA"
+              tooltip="This FASTA is the authoritative New HCP scope. It must contain clean Cricetulus griseus entries (OX=10029) and no decoys, contaminants, enzymes, or product sequences."
+              description="New UniProt or NCBI CHO FASTA"
+              selection={newFasta}
+              onChoose={() => void choose("new", "fasta")}
+              emptyHint="Choose a .fasta, .fa, or .faa file"
+            />
+          </>
+        )}
       </div>
+
+      {inputFormat === "proteinpilot" && (
+        <Card className="mt-5">
+          <CardHeader className="border-b">
+            <CardTitle>Import normalization</CardTitle>
+            <CardDescription>
+              These settings determine which peptide evidence enters this
+              project and cannot be changed during reconciliation.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6 pt-1">
+            <div className="grid gap-x-10 gap-y-7 md:grid-cols-2">
+              <SettingSlider
+                label="Minimum confidence"
+                tooltip="ProteinPilot rows are accepted when Conf is greater than or equal to this user-selected percentage. A numerical tolerance prevents exported floating-point noise from changing the displayed threshold."
+                detail="Inclusive peptide-identification threshold"
+                value={normalizationSettings.confidenceThreshold}
+                suffix="%"
+                min={0}
+                max={100}
+                onChange={(confidenceThreshold) =>
+                  updateNormalizationSettings({ confidenceThreshold })
+                }
+              />
+              <SettingSlider
+                label="Minimum peptide length"
+                tooltip="Peptides shorter than this number of unmodified amino acids are retained in the normalization audit but excluded from protein evidence."
+                detail="Inclusive unmodified-sequence length"
+                value={normalizationSettings.minimumPeptideLength}
+                min={1}
+                max={30}
+                onChange={(minimumPeptideLength) =>
+                  updateNormalizationSettings({ minimumPeptideLength })
+                }
+              />
+            </div>
+            <div className="rounded-lg border p-4">
+              <label className="flex items-start gap-3 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4"
+                  checked={normalizationSettings.upstreamFiltered}
+                  onChange={(event) =>
+                    updateNormalizationSettings({
+                      upstreamFiltered: event.target.checked,
+                      upstreamFilteringNote: event.target.checked
+                        ? normalizationSettings.upstreamFilteringNote
+                        : "",
+                    })
+                  }
+                />
+                <span>
+                  The source results were filtered before they were provided
+                  <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                    This declaration preserves preprocessing that HCP Crosswalk
+                    cannot reconstruct from the supplied file.
+                  </span>
+                </span>
+              </label>
+              {normalizationSettings.upstreamFiltered && (
+                <textarea
+                  aria-label="Upstream filtering description"
+                  className="mt-3 min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  placeholder="For example: the originating laboratory removed product-related proteins and sequences."
+                  value={normalizationSettings.upstreamFilteringNote}
+                  onChange={(event) =>
+                    updateNormalizationSettings({
+                      upstreamFilteringNote: event.target.value,
+                    })
+                  }
+                />
+              )}
+            </div>
+
+            {!normalizationPreview && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={
+                  !oldFile || !newFile || !oldFasta || !newFasta || running
+                }
+                onClick={() => void previewNormalization()}
+              >
+                Review normalization
+              </Button>
+            )}
+
+            {normalizationPreview && (
+              <div className="space-y-5">
+                <div className="grid gap-3 md:grid-cols-2">
+                  {[normalizationPreview.old, normalizationPreview.new].map(
+                    (summary) => (
+                      <div key={summary.side} className="rounded-lg border p-4">
+                        <p className="font-semibold">
+                          {summary.side === "old" ? "Old" : "New"} normalization
+                        </p>
+                        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                          <dt className="text-muted-foreground">Source rows</dt>
+                          <dd className="text-right tabular-nums">
+                            {summary.rowsRead.toLocaleString()}
+                          </dd>
+                          <dt className="text-muted-foreground">
+                            Confidence accepted
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {summary.confidenceAcceptedRows.toLocaleString()}
+                          </dd>
+                          <dt className="text-muted-foreground">
+                            Short peptides
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {summary.shortPeptideRows.toLocaleString()}
+                          </dd>
+                          <dt className="text-muted-foreground">
+                            Reverse rows
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {summary.reverseDecoyRows.toLocaleString()}
+                          </dd>
+                          <dt className="text-muted-foreground">
+                            Non-FASTA rows
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {summary.nonFastaRows.toLocaleString()}
+                          </dd>
+                          <dt className="text-muted-foreground">
+                            Mixed assignments
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {summary.mixedAssignmentRows.toLocaleString()}
+                          </dd>
+                          <dt className="text-muted-foreground">
+                            Clean FASTA entries
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {summary.fastaChoEntries.toLocaleString()}
+                          </dd>
+                        </dl>
+                      </div>
+                    ),
+                  )}
+                </div>
+
+                <div className="rounded-lg border">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+                    <div>
+                      <p className="font-semibold">
+                        Flagged protein assignments
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {Object.keys(normalizationDecisions).length} of{" "}
+                        {normalizationPreview.reviewItems.length} decisions
+                        confirmed
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={confirmSuggestedDecisions}
+                    >
+                      Confirm all suggested exclusions
+                    </Button>
+                  </div>
+                  <div className="max-h-[36rem] divide-y overflow-auto">
+                    {normalizationPreview.reviewItems.map((item) => {
+                      const decision = normalizationDecisions[item.id];
+                      const dispositions: NormalizationReviewDisposition[] = [
+                        "exclude-evidence",
+                        ...(item.choAccessions.length &&
+                        item.kind === "mixed-assignment"
+                          ? (["keep-cho-only", "exclude-cho-proteins"] as const)
+                          : []),
+                        ...(item.kind === "non-fasta"
+                          ? (["retain-quantitation-standard"] as const)
+                          : []),
+                      ];
+                      return (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            "space-y-3 p-4",
+                            decision
+                              ? "bg-emerald-500/[0.035]"
+                              : "bg-amber-500/[0.045]",
+                          )}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant="outline">
+                                  {item.side === "old" ? "Old" : "New"}
+                                </Badge>
+                                <Badge variant="secondary">
+                                  {item.kind.replaceAll("-", " ")}
+                                </Badge>
+                                {!decision && (
+                                  <Badge variant="outline">
+                                    Confirmation required
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="mt-2 break-all font-mono text-xs">
+                                {item.accessionField}
+                              </p>
+                              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                                {item.names}
+                              </p>
+                              <p className="mt-2 text-xs text-muted-foreground">
+                                {item.rowCount.toLocaleString()} rows ·{" "}
+                                {item.distinctPeptideCount.toLocaleString()}{" "}
+                                distinct peptides · {item.choAccessions.length}{" "}
+                                CHO · {item.externalAccessions.length} non-FASTA
+                                accessions
+                              </p>
+                            </div>
+                          </div>
+                          <div className="grid gap-3 md:grid-cols-2">
+                            <label className="text-xs font-medium">
+                              Category
+                              <select
+                                className="mt-1 block h-9 w-full rounded-md border bg-background px-2 text-sm"
+                                value={
+                                  decision?.category ?? item.suggestedCategory
+                                }
+                                onChange={(event) =>
+                                  updateDecision(item.id, {
+                                    category: event.target
+                                      .value as NormalizationReviewCategory,
+                                    ...(event.target.value ===
+                                    "quantitation-standard"
+                                      ? {
+                                          disposition:
+                                            "retain-quantitation-standard" as const,
+                                        }
+                                      : {}),
+                                  })
+                                }
+                              >
+                                {Object.entries(normalizationCategoryLabels)
+                                  .filter(
+                                    ([value]) =>
+                                      value !== "quantitation-standard" ||
+                                      item.kind === "non-fasta",
+                                  )
+                                  .map(([value, label]) => (
+                                    <option key={value} value={value}>
+                                      {label}
+                                    </option>
+                                  ))}
+                              </select>
+                            </label>
+                            <label className="text-xs font-medium">
+                              Disposition
+                              <select
+                                className="mt-1 block h-9 w-full rounded-md border bg-background px-2 text-sm"
+                                value={
+                                  decision?.disposition ??
+                                  item.suggestedDisposition
+                                }
+                                onChange={(event) =>
+                                  updateDecision(item.id, {
+                                    disposition: event.target
+                                      .value as NormalizationReviewDisposition,
+                                    ...(event.target.value ===
+                                    "retain-quantitation-standard"
+                                      ? {
+                                          category:
+                                            "quantitation-standard" as const,
+                                        }
+                                      : {}),
+                                  })
+                                }
+                              >
+                                {dispositions.map((value) => (
+                                  <option key={value} value={value}>
+                                    {normalizationDispositionLabels[value]}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                          <input
+                            aria-label={`Audit note for ${item.accessionField}`}
+                            className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                            placeholder="Optional audit note"
+                            value={decision?.note ?? ""}
+                            onChange={(event) =>
+                              updateDecision(item.id, {
+                                note: event.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="mt-5">
         <CardHeader className="flex-row items-center justify-between border-b">
           <div>
             <CardTitle className="flex items-center gap-2">
               <Settings2 className="size-4" />
-              <HelpLabel tooltip="This profile controls which proteins survive import and how much sequence and peptide evidence is initially required for equivalence. The thresholds can be adjusted later without repeating workbook parsing or alignment.">
+              <HelpLabel tooltip="This profile controls which proteins survive import and how much sequence and peptide evidence is initially required for equivalence. Minimum protein evidence is fixed when normalization completes; reconciliation evidence gates can still be adjusted later.">
                 Analysis profile
               </HelpLabel>
             </CardTitle>
@@ -412,7 +956,16 @@ function NewComparisonWorkspace({
         <Button
           size="lg"
           disabled={
-            !oldFile || !newFile || running || !diagnostics?.blast.available
+            !oldFile ||
+            !newFile ||
+            running ||
+            !diagnostics?.blast.available ||
+            (inputFormat === "proteinpilot" &&
+              (!oldFasta ||
+                !newFasta ||
+                !normalizationPreview ||
+                Object.keys(normalizationDecisions).length !==
+                  normalizationPreview.reviewItems.length))
           }
           onClick={() => void run()}
         >

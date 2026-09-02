@@ -91,6 +91,25 @@ pnpm dev:web
 
 Those commands are monorepo-root scripts. From inside `desktop-app/`, use either `pnpm dev` or the equivalent `pnpm dev:desktop` alias.
 
+## Input normalization
+
+New comparisons support two independent input adapters:
+
+- **Skyline workbook** preserves the original `.xlsx` workflow, including repeated protein sequences, for backward compatibility.
+- **ProteinPilot Peptide Summary** reads the native tab-delimited `.txt` export directly. Do not convert the file to Excel first.
+
+ProteinPilot comparisons require four files: the Old and New Peptide Summary files and the clean Old and New CHO FASTA files. Each FASTA is authoritative for that side of the analysis and must contain only `Cricetulus griseus` entries marked `OX=10029`. Product proteins, decoys, common contaminants, digestion enzymes, and quantitation standards do not belong in the clean FASTA.
+
+At project creation, set **Minimum confidence** (inclusive, default 95%) and **Minimum peptide length** (inclusive, default 6 amino acids). These conditioning settings are saved with the project and cannot be changed during reconciliation. To compare, for example, 95% and 99% confidence, create two separate projects from the same source files. ProteinPilot floating-point export noise is handled with a small numerical tolerance at the selected inclusive threshold.
+
+If an originating laboratory filtered the supplied result files, select **The source results were filtered before they were provided** and describe that preprocessing. Reports call these the source results *as provided* because HCP Crosswalk cannot reconstruct records removed upstream.
+
+Choose **Review normalization** before analysis. The preview reports raw rows, confidence-accepted rows, short peptides, clean-FASTA entries, reverse decoys, non-FASTA assignments, mixed CHO/non-CHO assignments, and sequence mismatches. Every flagged assignment must receive a confirmed category and disposition. Suggested exclusions can be confirmed in bulk and then adjusted individually. A mixed assignment may be excluded, reduced to its clean-FASTA CHO relationships, or used to exclude the listed CHO proteins. Non-FASTA records may be retained separately as quantitation standards, but standards never contribute to CHO HCP counts or reconciliation.
+
+Protein names, descriptions, full sequences, lengths, peptide positions, flanking amino acids, and protein groups are derived from the clean FASTA. Multiple peptide positions are retained. ProteinPilot `Intensity (Peptide)` values are averaged per protein sequence group and unmodified peptide sequence after conditioning; the observation count, minimum, maximum, and arithmetic mean remain auditable. Top3 uses the three highest resulting mean peptide intensities.
+
+The Excel report adds **Normalization Summary**, **Import Review**, and **Quantitation Standards** sheets for ProteinPilot projects. The source hashes, FASTA hashes, thresholds, upstream-filtering declaration, review decisions, and separate standard observations are also preserved in the project JSON and **Settings and Provenance** sheet.
+
 ## Protein reconciliation policy
 
 HCP Crosswalk treats evidence assessment and final protein reconciliation as separate concepts. Reconciliation uses a bipartite graph: Old and New proteins are nodes, and candidate pairs are edges. This permits zero, one, or multiple accepted equivalence mappings per protein without double-counting proteins in the final outcome totals.
@@ -110,6 +129,7 @@ Use **Excel report** in the application header to export the complete reporting 
 - **Reconciled Summary**, **Reconciled Proteins**, **Equivalence Mappings**, and **Equivalence Components**. These report one current outcome for every Old and New protein, accepted mappings (including exact-by-definition, provisional, and analyst-confirmed status), and many-to-many connected components.
 - Detailed **Candidate Pair Details**, **Reconciliation Warnings**, **Audit Trail**, **Pair Peptide Evidence**, **BLAST HSPs**, and **Settings and Provenance** sheets for reproducibility and review.
 - **Exclusion Summary**, **Excluded Proteins**, **Excluded Peptides**, and **Exclusion Audit Log** distinguish originally imported evidence from the evidence currently included in analysis and retain exclusion/restoration reasons, notes, timestamps, and affected pairs.
+- ProteinPilot projects also include **Normalization Summary**, **Import Review**, and **Quantitation Standards**, separating source conditioning from later analyst exclusions and reconciliation.
 
 `Top3 Sum` is calculated from the three highest deduplicated peptide Total Area values for each protein sequence group. The **XLSX** control inside the comparison table remains a separate filtered-table export and only includes the rows currently in that table scope.
 
@@ -165,7 +185,7 @@ pnpm check
 pnpm test
 ```
 
-The supplied Skyline workbooks are local fixtures and are intentionally ignored by Git. Their integration tests run automatically when those files are present; synthetic workbook, domain, and persistence tests run everywhere, including CI.
+The supplied Skyline workbooks and ProteinPilot/FASTA research files are local fixtures and are intentionally ignored by Git. Their integration tests run automatically when their opt-in environment paths are provided; synthetic workbook, normalization, reporting, domain, and persistence tests run everywhere, including CI.
 
 ## Desktop installers
 

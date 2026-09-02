@@ -5,6 +5,10 @@ import { ipcChannels } from "../shared/ipc";
 
 const api: DesktopApi = {
   selectWorkbook: () => ipcRenderer.invoke(ipcChannels.selectWorkbook),
+  selectInputFile: (kind) =>
+    ipcRenderer.invoke(ipcChannels.selectInputFile, kind),
+  previewNormalization: (request) =>
+    ipcRenderer.invoke(ipcChannels.previewNormalization, request),
   analyze: (request) => ipcRenderer.invoke(ipcChannels.analyze, request),
   cancelAnalysis: () => ipcRenderer.invoke(ipcChannels.cancelAnalysis),
   onAnalysisProgress: (listener) => {
