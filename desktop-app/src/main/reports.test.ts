@@ -186,10 +186,10 @@ describe("complete Excel report", () => {
     const original = workbook.getWorksheet("Original Search Summary")!;
     expect(original.getRow(6).values).toEqual([
       undefined,
-      "Reported protein sequence groups",
+      "Reported search-engine protein groups",
       2,
       2,
-      expect.stringContaining("identical full amino-acid sequence"),
+      expect.stringContaining("Native protein groups"),
     ]);
     expect(original.getRow(7).values).toEqual([
       undefined,

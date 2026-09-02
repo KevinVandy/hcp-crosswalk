@@ -1,7 +1,7 @@
 {
   "name": "hcp-crosswalk-desktop",
   "productName": "HCP Crosswalk",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Desktop protein and peptide evidence crosswalk",
   "author": "Kevin Vandy",
   "private": true,

@@ -212,6 +212,11 @@ export async function parseProteinWorkbook(
         peptides: [],
         peptideCount: 0,
         totalArea: 0,
+        sourceGrouping: {
+          origin: "search-engine",
+          sourceFormat: "skyline",
+          representativeAccession: protein.accession,
+        },
       };
       groups.set(protein.sequence, group);
     }

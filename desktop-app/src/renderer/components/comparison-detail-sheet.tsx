@@ -113,6 +113,18 @@ function ProteinRecordCard({
               <Clipboard />
             </Button>
           </div>
+          {protein.sourceGrouping && (
+            <p className="mt-1 text-xs font-medium text-foreground/75">
+              {protein.sourceGrouping.sourceFormat === "proteinpilot"
+                ? "ProteinPilot"
+                : "Skyline"}{" "}
+              source group · {protein.accessions.length.toLocaleString()} member
+              {protein.accessions.length === 1 ? "" : "s"} · representative{" "}
+              <span className="font-mono">
+                {protein.sourceGrouping.representativeAccession}
+              </span>
+            </p>
+          )}
           {protein.preferredNames.length > 0 && (
             <p className="mt-1 text-xs font-medium">
               {protein.preferredNames.join(", ")}
@@ -154,6 +166,20 @@ function MetadataCard({
               {protein.accessions.join(", ")}
             </dd>
           </div>
+          {protein.sourceGrouping && (
+            <div>
+              <dt className="text-xs text-muted-foreground">Source grouping</dt>
+              <dd className="mt-0.5">
+                {protein.sourceGrouping.sourceFormat === "proteinpilot"
+                  ? "ProteinPilot"
+                  : "Skyline"}{" "}
+                native group; representative accession{" "}
+                <span className="font-mono">
+                  {protein.sourceGrouping.representativeAccession}
+                </span>
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-xs text-muted-foreground">Length</dt>
             <dd className="mt-0.5">{protein.length.toLocaleString()} aa</dd>

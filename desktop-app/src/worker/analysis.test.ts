@@ -4,7 +4,11 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { balancedSettings } from "../shared/domain";
+import {
+  balancedSettings,
+  type ParsedDatabase,
+  type ProteinGroup,
+} from "../shared/domain";
 
 import { compareDatabases } from "./analysis";
 import { parseProteinWorkbook } from "./workbook";
@@ -27,6 +31,57 @@ describe("protein comparison", () => {
     `${process.platform}-${process.arch}`,
     "bin",
   );
+  it("keeps distinct source groups when representative sequences are identical", async () => {
+    const protein = (
+      id: string,
+      side: "old" | "new",
+      accession: string,
+    ): ProteinGroup => ({
+      id,
+      side,
+      sequence: "MPEPTIDEK",
+      length: 9,
+      accessions: [accession],
+      names: [],
+      descriptions: [],
+      preferredNames: [],
+      peptides: [],
+      peptideCount: 0,
+      totalArea: 0,
+    });
+    const database = (
+      side: "old" | "new",
+      proteins: ProteinGroup[],
+    ): ParsedDatabase => ({
+      side,
+      summary: {
+        fileName: `${side}.txt`,
+        sheetName: "test",
+        rowsRead: 0,
+        identifiedRows: 0,
+        proteinsBeforeFilter: proteins.length,
+        proteinsAfterFilter: proteins.length,
+        sequenceGroups: proteins.length,
+        warnings: [],
+      },
+      proteins,
+    });
+    const project = await compareDatabases(
+      database("old", [
+        protein("old:1", "old", "O1"),
+        protein("old:2", "old", "O2"),
+      ]),
+      database("new", [protein("new:1", "new", "N1")]),
+      balancedSettings,
+    );
+
+    expect(project.rows.filter((row) => row.exact)).toHaveLength(2);
+    expect(project.counts.databasePartition).toEqual({
+      both: 1,
+      oldOnly: 0,
+      newOnly: 0,
+    });
+  });
   it.skipIf(
     !existsSync(resolve(process.cwd(), "../UniProtOLD Results.xlsx")) ||
       !existsSync(resolve(process.cwd(), "../UniProtNEW Results.xlsx")) ||

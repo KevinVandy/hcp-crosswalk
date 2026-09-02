@@ -85,12 +85,17 @@ export async function compareDatabases(
   settings: AnalysisSettings,
   appVersion?: string,
 ): Promise<ComparisonProject> {
-  const oldBySequence = new Map(
-    oldDatabase.proteins.map((protein) => [protein.sequence, protein]),
-  );
-  const newBySequence = new Map(
-    newDatabase.proteins.map((protein) => [protein.sequence, protein]),
-  );
+  const proteinsBySequence = (proteins: ProteinGroup[]) => {
+    const grouped = new Map<string, ProteinGroup[]>();
+    for (const protein of proteins) {
+      const entries = grouped.get(protein.sequence);
+      if (entries) entries.push(protein);
+      else grouped.set(protein.sequence, [protein]);
+    }
+    return grouped;
+  };
+  const oldBySequence = proteinsBySequence(oldDatabase.proteins);
+  const newBySequence = proteinsBySequence(newDatabase.proteins);
   const exactSequences = new Set(
     oldDatabase.proteins
       .filter((protein) => newBySequence.has(protein.sequence))
@@ -103,22 +108,31 @@ export async function compareDatabases(
     (protein) => !exactSequences.has(protein.sequence),
   );
   const sharedPairs = buildSharedPeptidePairs(remainingOld, remainingNew);
-  const matches = await findCandidateMatches(
-    remainingOld,
-    remainingNew,
-    sharedPairs,
-  );
+  const matches =
+    remainingOld.length && remainingNew.length
+      ? await findCandidateMatches(remainingOld, remainingNew, sharedPairs)
+      : {
+          engine: {
+            name: "NCBI BLAST+" as const,
+            message:
+              "All retained proteins were handled as exact matches or one-sided records; BLAST candidate searching was not required.",
+            parameters: blastParameters,
+          },
+          pairs: new Map(),
+        };
 
-  const rows: ComparisonRow[] = [...exactSequences].map((sequence) => {
-    const oldProtein = oldBySequence.get(sequence)!;
-    const newProtein = newBySequence.get(sequence)!;
-    return createRow(oldProtein, newProtein, settings, {
-      id: `exact:${oldProtein.id}:${newProtein.id}`,
-      candidateBasis: [],
-      metrics: exactMetrics(oldProtein, newProtein),
-      exact: true,
-    });
-  });
+  const rows: ComparisonRow[] = [...exactSequences].flatMap((sequence) =>
+    (oldBySequence.get(sequence) ?? []).flatMap((oldProtein) =>
+      (newBySequence.get(sequence) ?? []).map((newProtein) =>
+        createRow(oldProtein, newProtein, settings, {
+          id: `exact:${oldProtein.id}:${newProtein.id}`,
+          candidateBasis: [],
+          metrics: exactMetrics(oldProtein, newProtein),
+          exact: true,
+        }),
+      ),
+    ),
+  );
 
   const oldById = new Map(remainingOld.map((protein) => [protein.id, protein]));
   const newById = new Map(remainingNew.map((protein) => [protein.id, protein]));

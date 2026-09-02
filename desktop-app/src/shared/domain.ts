@@ -131,6 +131,11 @@ export type ProteinGroup = {
   uniquePeptideCount?: number;
   top3Sum?: number;
   totalArea: number;
+  sourceGrouping?: {
+    origin: "search-engine";
+    sourceFormat: InputSourceFormat;
+    representativeAccession: string;
+  };
 };
 
 export type ImportSummary = {
@@ -591,15 +596,26 @@ export function deriveCounts(
   }
 
   const exactRows = rows.filter((row) => row.exact);
-  const both = exactRows.length;
+  const exactSequences = new Set(
+    exactRows.flatMap((row) =>
+      row.oldProtein?.sequence ? [row.oldProtein.sequence] : [],
+    ),
+  );
+  const exactOldGroups = new Set(
+    exactRows.flatMap((row) => (row.oldProtein ? [row.oldProtein.id] : [])),
+  );
+  const exactNewGroups = new Set(
+    exactRows.flatMap((row) => (row.newProtein ? [row.newProtein.id] : [])),
+  );
+  const both = exactSequences.size;
   return {
     databasePartition: {
       both,
       oldOnly: oldDatabase
-        ? Math.max(0, oldDatabase.proteins.length - both)
+        ? Math.max(0, oldDatabase.proteins.length - exactOldGroups.size)
         : 0,
       newOnly: newDatabase
-        ? Math.max(0, newDatabase.proteins.length - both)
+        ? Math.max(0, newDatabase.proteins.length - exactNewGroups.size)
         : 0,
     },
     bestOld,

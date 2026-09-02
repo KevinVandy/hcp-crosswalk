@@ -54,6 +54,62 @@ describe("Skyline workbook import", () => {
         (peptide) => peptide.sequence === "PEPTIDEK",
       )?.totalArea,
     ).toBe(250);
+    expect(parsed.proteins[0]?.sourceGrouping).toEqual({
+      origin: "search-engine",
+      sourceFormat: "skyline",
+      representativeAccession: "P1",
+    });
+  });
+
+  it("retains Skyline accessions that belong to the same reported sequence group", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Results");
+    sheet.addRow([
+      "Protein Accession",
+      "Protein Name",
+      "Protein Description",
+      "Protein Preferred Name",
+      "Protein Sequence",
+      "First Position",
+      "Last Position",
+      "Peptide Modified Sequence Full Names",
+      "Identified",
+      "Total Area",
+    ]);
+    const sequence = "AAAPEPTIDEKBB";
+    sheet.addRow([
+      "P1",
+      "Protein 1",
+      "First member",
+      "ONE",
+      sequence,
+      4,
+      11,
+      "PEPTIDEK",
+      true,
+      100,
+    ]);
+    sheet.addRow([
+      "P2",
+      "Protein 2",
+      "Second member",
+      "TWO",
+      sequence,
+      4,
+      11,
+      "PEPTIDEK",
+      true,
+      200,
+    ]);
+
+    const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+    const parsed = await parseProteinWorkbook(buffer, "grouped.xlsx", "old", 1);
+
+    expect(parsed.proteins).toHaveLength(1);
+    expect(parsed.proteins[0]?.accessions).toEqual(["P1", "P2"]);
+    expect(parsed.proteins[0]?.sourceGrouping?.representativeAccession).toBe(
+      "P1",
+    );
   });
 
   it.skipIf(

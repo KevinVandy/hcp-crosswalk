@@ -142,11 +142,11 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       : []),
     [
       "Old Search Proteins",
-      "Protein sequence groups and LC-MS measurements retained from the Old search.",
+      "Search-engine protein groups and LC-MS measurements retained from the Old search.",
     ],
     [
       "New Search Proteins",
-      "Protein sequence groups and LC-MS measurements retained from the New search.",
+      "Search-engine protein groups and LC-MS measurements retained from the New search.",
     ],
     [
       "Old Search Peptides",
@@ -256,22 +256,22 @@ function addOriginalSearchSummary(
       "Rows accepted into protein evidence after source-specific normalization and sequence validation.",
     ],
     [
-      "Proteins before minimum-peptide filter",
+      "Protein groups before minimum-peptide filter",
       old.summary.proteinsBeforeFilter,
       next.summary.proteinsBeforeFilter,
-      "Distinct accessions identified before applying the configured minimum peptide count.",
+      "Source protein groups identified before applying the configured minimum peptide count.",
     ],
     [
-      "Proteins after minimum-peptide filter",
+      "Protein groups after minimum-peptide filter",
       old.summary.proteinsAfterFilter,
       next.summary.proteinsAfterFilter,
-      "Distinct accessions retained after the configured minimum peptide count.",
+      "Source protein groups retained after the configured minimum peptide count.",
     ],
     [
-      "Reported protein sequence groups",
+      "Reported search-engine protein groups",
       old.proteins.length,
       next.proteins.length,
-      "Retained proteins grouped by identical full amino-acid sequence; each group is one row in the protein report.",
+      "Native protein groups retained from the search engine; each group is one row in the protein report.",
     ],
     [
       "Distinct detected peptide sequences",
@@ -339,7 +339,7 @@ function addNormalizationSheets(
       "Intensity aggregation",
       "Arithmetic mean",
       "Arithmetic mean",
-      "Mean ProteinPilot Intensity (Peptide) per protein sequence group and unmodified peptide sequence.",
+      "Mean ProteinPilot Intensity (Peptide) per native ProteinPilot group and unmodified peptide sequence.",
     ],
     [
       "Source rows read",
@@ -651,6 +651,12 @@ function addSearchProteinSheet(
   configureSheet(sheet, [
     { header: "Protein group ID", key: "id", width: 38 },
     { header: "Accessions", key: "accessions", width: 34 },
+    {
+      header: "Representative accession",
+      key: "representativeAccession",
+      width: 28,
+    },
+    { header: "Grouping source", key: "groupingSource", width: 22 },
     { header: "Preferred names", key: "preferredNames", width: 34 },
     { header: "Protein names", key: "names", width: 45 },
     { header: "Descriptions", key: "descriptions", width: 65 },
@@ -666,6 +672,13 @@ function addSearchProteinSheet(
     sheet.addRow({
       id: protein.id,
       accessions: protein.accessions.join("; "),
+      representativeAccession:
+        protein.sourceGrouping?.representativeAccession ??
+        protein.accessions[0] ??
+        null,
+      groupingSource: protein.sourceGrouping
+        ? `${protein.sourceGrouping.sourceFormat} native group`
+        : "Legacy project",
       preferredNames: joinOrNull(protein.preferredNames),
       names: joinOrNull(protein.names),
       descriptions: joinOrNull(protein.descriptions),
@@ -856,6 +869,11 @@ function addFinalProteinOutcomes(
     { header: "Database", key: "side", width: 12 },
     { header: "Protein ID", key: "proteinId", width: 38 },
     { header: "Accessions", key: "accessions", width: 32 },
+    {
+      header: "Representative accession",
+      key: "representativeAccession",
+      width: 28,
+    },
     { header: "Description", key: "description", width: 60 },
     { header: "Sequence length (aa)", key: "length", width: 20 },
     { header: "Reconciliation outcome", key: "outcome", width: 26 },
@@ -890,6 +908,10 @@ function addFinalProteinOutcomes(
       side: outcome.side === "old" ? "Old" : "New",
       proteinId: outcome.proteinId,
       accessions: protein.accessions.join("; "),
+      representativeAccession:
+        protein.sourceGrouping?.representativeAccession ??
+        protein.accessions[0] ??
+        null,
       description: joinOrNull(protein.descriptions),
       length: protein.length,
       outcome: outcome.outcome,

@@ -175,6 +175,53 @@ describe("ProteinPilot normalization", () => {
     });
   });
 
+  it("preserves ProteinPilot source groups instead of regrouping their members", () => {
+    const groupedResults = Buffer.from(
+      [
+        header,
+        [
+          "sp|CHO1|CHO1_CRIGR; tr|CHO2|CHO2_CRIGR",
+          "ProteinPilot group",
+          "99",
+          "PEPTIDE",
+          "",
+          "100",
+        ].join("\t"),
+        [
+          "sp|CHO1|CHO1_CRIGR",
+          "Separate ProteinPilot group",
+          "99",
+          "PEPTIDE",
+          "",
+          "200",
+        ].join("\t"),
+      ].join("\n"),
+    );
+
+    const parsed = parseProteinPilotSide({
+      side: "new",
+      resultBuffer: groupedResults,
+      resultFileName: "grouped.txt",
+      fastaBuffer: fasta,
+      fastaFileName: "new.fasta",
+      settings,
+      minimumProteinPeptides: 1,
+      decisions: [],
+    });
+
+    expect(parsed.database.proteins).toHaveLength(2);
+    expect(parsed.database.proteins[0]).toMatchObject({
+      accessions: ["CHO1", "CHO2"],
+      sequence: "MAAAAAPEPTIDEKQQQQQ",
+      sourceGrouping: {
+        origin: "search-engine",
+        sourceFormat: "proteinpilot",
+        representativeAccession: "CHO1",
+      },
+    });
+    expect(parsed.database.proteins[1]?.accessions).toEqual(["CHO1"]);
+  });
+
   it("requires an explicit decision for every flagged assignment", () => {
     expect(() =>
       parseProteinPilotSide({
@@ -268,6 +315,25 @@ describe("ProteinPilot normalization", () => {
       }).database;
       expect(oldDatabase.proteins.length).toBeGreaterThan(500);
       expect(newDatabase.proteins.length).toBeGreaterThan(500);
+      expect(
+        oldDatabase.proteins.filter((protein) => protein.accessions.length > 1)
+          .length,
+      ).toBeGreaterThan(0);
+      expect(
+        newDatabase.proteins.filter((protein) => protein.accessions.length > 1)
+          .length,
+      ).toBeGreaterThan(100);
+      expect(
+        [...oldDatabase.proteins, ...newDatabase.proteins].every(
+          (protein) =>
+            protein.sourceGrouping?.origin === "search-engine" &&
+            protein.sourceGrouping.representativeAccession ===
+              protein.accessions[0] &&
+            protein.peptides.every((peptide) =>
+              protein.sequence.includes(peptide.sequence),
+            ),
+        ),
+      ).toBe(true);
       expect(
         [...oldDatabase.proteins, ...newDatabase.proteins].every((protein) =>
           protein.accessions.every(

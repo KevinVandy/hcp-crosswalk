@@ -95,8 +95,8 @@ Those commands are monorepo-root scripts. From inside `desktop-app/`, use either
 
 New comparisons support two independent input adapters:
 
-- **Skyline workbook** preserves the original `.xlsx` workflow, including repeated protein sequences, for backward compatibility.
-- **ProteinPilot Peptide Summary** reads the native tab-delimited `.txt` export directly. Do not convert the file to Excel first.
+- **Skyline workbook** preserves the protein groups reported by Skyline in the original `.xlsx` workflow, including repeated protein sequences.
+- **ProteinPilot Peptide Summary** reads the native tab-delimited `.txt` export directly and preserves each ordered, semicolon-delimited `Accessions` value as the authoritative ProteinPilot protein group. Do not convert the file to Excel first.
 
 ProteinPilot comparisons require four files: the Old and New Peptide Summary files and the clean Old and New CHO FASTA files. Each FASTA is authoritative for that side of the analysis and must contain only `Cricetulus griseus` entries marked `OX=10029`. Product proteins, decoys, common contaminants, digestion enzymes, and quantitation standards do not belong in the clean FASTA.
 
@@ -106,7 +106,9 @@ If an originating laboratory filtered the supplied result files, select **The so
 
 Choose **Review normalization** before analysis. The preview reports raw rows, confidence-accepted rows, short peptides, clean-FASTA entries, reverse decoys, non-FASTA assignments, mixed CHO/non-CHO assignments, and sequence mismatches. Every flagged assignment must receive a confirmed category and disposition. Suggested exclusions can be confirmed in bulk and then adjusted individually. A mixed assignment may be excluded, reduced to its clean-FASTA CHO relationships, or used to exclude the listed CHO proteins. Non-FASTA records may be retained separately as quantitation standards, but standards never contribute to CHO HCP counts or reconciliation.
 
-Protein names, descriptions, full sequences, lengths, peptide positions, flanking amino acids, and protein groups are derived from the clean FASTA. Multiple peptide positions are retained. ProteinPilot `Intensity (Peptide)` values are averaged per protein sequence group and unmodified peptide sequence after conditioning; the observation count, minimum, maximum, and arithmetic mean remain auditable. Top3 uses the three highest resulting mean peptide intensities.
+Protein names, descriptions, full sequences, lengths, peptide positions, and flanking amino acids are derived from the clean FASTA, while the search engine remains authoritative for protein-group membership. For ProteinPilot, all retained CHO accessions remain in their original order and the first retained CHO accession is the representative sequence used for comparison. A mixed CHO/non-CHO group confirmed as **Keep CHO only** loses only its non-CHO members; the remaining CHO group stays intact. Distinct source groups are never merged merely because representative sequences are identical. Multiple peptide positions are retained. ProteinPilot `Intensity (Peptide)` values are averaged per source protein group and unmodified peptide sequence after conditioning; the observation count, minimum, maximum, and arithmetic mean remain auditable. Top3 uses the three highest resulting mean peptide intensities.
+
+The accession-level, identical-FASTA-sequence regrouping strategy from v0.5.0 is intentionally preserved in Git commit `f5dc5af` as a future optional mode for search engines that do not provide reliable native protein grouping. It is not the default for Skyline or ProteinPilot.
 
 The Excel report adds **Normalization Summary**, **Import Review**, and **Quantitation Standards** sheets for ProteinPilot projects. The source hashes, FASTA hashes, thresholds, upstream-filtering declaration, review decisions, and separate standard observations are also preserved in the project JSON and **Settings and Provenance** sheet.
 
@@ -125,13 +127,13 @@ Use **Save review** in the pair detail panel to persist a decision immediately. 
 
 Use **Excel report** in the application header to export the complete reporting workbook. This is a snapshot of the current project: export it again whenever reconciliation decisions change. The workbook separates original-search results from current reconciled results and contains:
 
-- **Original Search Summary**, plus separate Old/New protein and peptide sheets. These report input rows, proteins before and after filtering, reported protein sequence groups, distinct detected and proteotypic peptide sequences, and protein-peptide evidence records. Protein tables include accessions, names, descriptions, sequence length, detected and proteotypic peptide counts, `Top3 Sum`, `Total Area`, peptide sequences, and full protein sequence.
+- **Original Search Summary**, plus separate Old/New protein and peptide sheets. These report input rows, protein groups before and after filtering, reported search-engine protein groups, distinct detected and proteotypic peptide sequences, and protein-peptide evidence records. Protein tables include all member accessions, the representative accession, grouping source, names, descriptions, sequence length, detected and proteotypic peptide counts, `Top3 Sum`, `Total Area`, peptide sequences, and the representative full protein sequence.
 - **Reconciled Summary**, **Reconciled Proteins**, **Equivalence Mappings**, and **Equivalence Components**. These report one current outcome for every Old and New protein, accepted mappings (including exact-by-definition, provisional, and analyst-confirmed status), and many-to-many connected components.
 - Detailed **Candidate Pair Details**, **Reconciliation Warnings**, **Audit Trail**, **Pair Peptide Evidence**, **BLAST HSPs**, and **Settings and Provenance** sheets for reproducibility and review.
 - **Exclusion Summary**, **Excluded Proteins**, **Excluded Peptides**, and **Exclusion Audit Log** distinguish originally imported evidence from the evidence currently included in analysis and retain exclusion/restoration reasons, notes, timestamps, and affected pairs.
 - ProteinPilot projects also include **Normalization Summary**, **Import Review**, and **Quantitation Standards**, separating source conditioning from later analyst exclusions and reconciliation.
 
-`Top3 Sum` is calculated from the three highest deduplicated peptide Total Area values for each protein sequence group. The **XLSX** control inside the comparison table remains a separate filtered-table export and only includes the rows currently in that table scope.
+`Top3 Sum` is calculated from the three highest deduplicated peptide Total Area values for each search-engine protein group. The **XLSX** control inside the comparison table remains a separate filtered-table export and only includes the rows currently in that table scope.
 
 The **Shared peptides** table filter starts with all comparisons visible. Choose **Equal to** to isolate pairs with exactly 0, 1, 2, or another number of shared detected peptides. Choose **Greater than** to retain pairs above the entered count. Clear the peptide count or select **Reset to all** to remove the filter.
 

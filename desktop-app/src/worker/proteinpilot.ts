@@ -54,8 +54,9 @@ type PeptideAccumulator = {
   occurrences: PeptideEvidence["occurrences"];
 };
 
-type ProteinAccumulator = {
-  reference: FastaProtein;
+type ProteinGroupAccumulator = {
+  accessions: string[];
+  references: FastaProtein[];
   peptides: Map<string, PeptideAccumulator>;
 };
 
@@ -507,7 +508,7 @@ export function parseProteinPilotSide(input: {
         : [],
     ),
   );
-  const proteins = new Map<string, ProteinAccumulator>();
+  const groups = new Map<string, ProteinGroupAccumulator>();
   const warnings = [...fasta.warnings, ...parsed.warnings];
   let acceptedRows = 0;
   const quantitationStandards: NormalizationQuantitationStandardObservation[] =
@@ -541,154 +542,130 @@ export function parseProteinPilotSide(input: {
     choAccessions = choAccessions.filter(
       (accession) => !excludedChoAccessions.has(accession),
     );
-    let rowAccepted = false;
-    for (const accession of choAccessions) {
+    const references = choAccessions.flatMap((accession) => {
       const reference = fasta.proteins.get(accession);
-      if (!reference) continue;
-      const occurrences = allOccurrences(reference.sequence, row.sequence);
-      if (!occurrences.length) {
-        if (warnings.length < 40)
-          warnings.push(
-            `Skipped row ${row.rowNumber}: peptide ${row.sequence} was not found in FASTA accession ${accession}.`,
-          );
-        continue;
-      }
-      let protein = proteins.get(accession);
-      if (!protein) {
-        protein = { reference, peptides: new Map() };
-        proteins.set(accession, protein);
-      }
-      let peptide = protein.peptides.get(row.sequence);
-      if (!peptide) {
-        peptide = {
-          sequence: row.sequence,
-          modifications: new Set(),
-          intensities: new Map(),
-          occurrences,
-        };
-        protein.peptides.set(row.sequence, peptide);
-      }
-      if (row.modifications) peptide.modifications.add(row.modifications);
-      peptide.intensities.set(row.rowNumber, row.intensity);
-      rowAccepted = true;
+      return reference ? [reference] : [];
+    });
+    if (!references.length) continue;
+
+    // ProteinPilot's ordered Accessions field is the authoritative protein
+    // group. The first retained CHO member supplies the representative sequence
+    // used by the current sequence-comparison engine.
+    const groupKey = references
+      .map((reference) => reference.accession)
+      .join("\u001f");
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = {
+        accessions: references.map((reference) => reference.accession),
+        references,
+        peptides: new Map(),
+      };
+      groups.set(groupKey, group);
     }
-    if (rowAccepted) acceptedRows += 1;
+    const representative = group.references[0]!;
+    const occurrences = allOccurrences(representative.sequence, row.sequence);
+    if (!occurrences.length && warnings.length < 40) {
+      warnings.push(
+        `ProteinPilot group ${group.accessions.join("; ")} retained peptide ${row.sequence}, but it was not found in representative accession ${representative.accession}.`,
+      );
+    }
+    let peptide = group.peptides.get(row.sequence);
+    if (!peptide) {
+      peptide = {
+        sequence: row.sequence,
+        modifications: new Set(),
+        intensities: new Map(),
+        occurrences,
+      };
+      group.peptides.set(row.sequence, peptide);
+    }
+    if (row.modifications) peptide.modifications.add(row.modifications);
+    peptide.intensities.set(row.rowNumber, row.intensity);
+    acceptedRows += 1;
   }
 
-  const filtered = [...proteins.values()].filter(
-    (protein) => protein.peptides.size >= input.minimumProteinPeptides,
+  const filtered = [...groups.values()].filter(
+    (group) => group.peptides.size >= input.minimumProteinPeptides,
   );
   const sequenceOwners = new Map<string, Set<string>>();
-  for (const protein of filtered) {
-    for (const peptide of protein.peptides.values()) {
+  for (const group of filtered) {
+    const groupKey = group.accessions.join("\u001f");
+    for (const peptide of group.peptides.values()) {
       let owners = sequenceOwners.get(peptide.sequence);
       if (!owners) {
         owners = new Set();
         sequenceOwners.set(peptide.sequence, owners);
       }
       for (const candidate of filtered) {
-        if (candidate.reference.sequence.includes(peptide.sequence))
-          owners.add(candidate.reference.sequence);
+        if (
+          candidate.references.some((reference) =>
+            reference.sequence.includes(peptide.sequence),
+          )
+        )
+          owners.add(candidate.accessions.join("\u001f"));
       }
+      if (!owners.size) owners.add(groupKey);
     }
   }
 
-  const groups = new Map<
-    string,
-    {
-      accessions: Set<string>;
-      names: Set<string>;
-      descriptions: Set<string>;
-      preferredNames: Set<string>;
-      peptides: Map<string, PeptideAccumulator>;
-    }
-  >();
-  for (const protein of filtered) {
-    let group = groups.get(protein.reference.sequence);
-    if (!group) {
-      group = {
-        accessions: new Set(),
-        names: new Set(),
-        descriptions: new Set(),
-        preferredNames: new Set(),
-        peptides: new Map(),
-      };
-      groups.set(protein.reference.sequence, group);
-    }
-    group.accessions.add(protein.reference.accession);
-    if (protein.reference.name) group.names.add(protein.reference.name);
-    if (protein.reference.description)
-      group.descriptions.add(protein.reference.description);
-    if (protein.reference.preferredName)
-      group.preferredNames.add(protein.reference.preferredName);
-    for (const peptide of protein.peptides.values()) {
-      let groupedPeptide = group.peptides.get(peptide.sequence);
-      if (!groupedPeptide) {
-        groupedPeptide = {
+  const proteinGroups: ProteinGroup[] = filtered.map((group, index) => {
+    const representative = group.references[0]!;
+    const sequence = representative.sequence;
+    const peptides: PeptideEvidence[] = [...group.peptides.values()].map(
+      (peptide) => {
+        const occurrences = peptide.occurrences ?? [];
+        const first = occurrences[0] ?? { start: 0, end: 0 };
+        const intensities = [...peptide.intensities.values()];
+        const totalArea = mean(intensities);
+        return {
+          key: `${peptide.sequence}:${first.start}-${first.end}`,
           sequence: peptide.sequence,
-          modifications: new Set(),
-          intensities: new Map(),
-          occurrences: peptide.occurrences,
+          modifiedSequence: peptide.modifications.size
+            ? `${peptide.sequence} [${[...peptide.modifications].join("; ")}]`
+            : peptide.sequence,
+          start: first.start,
+          end: first.end,
+          totalArea,
+          proteotypic: (sequenceOwners.get(peptide.sequence)?.size ?? 0) === 1,
+          intensityObservationCount: intensities.length,
+          minimumIntensity: Math.min(...intensities),
+          maximumIntensity: Math.max(...intensities),
+          occurrences,
         };
-        group.peptides.set(peptide.sequence, groupedPeptide);
-      }
-      for (const modification of peptide.modifications)
-        groupedPeptide.modifications.add(modification);
-      for (const [rowNumber, intensity] of peptide.intensities)
-        groupedPeptide.intensities.set(rowNumber, intensity);
-    }
-  }
-
-  const proteinGroups: ProteinGroup[] = [...groups.entries()].map(
-    ([sequence, group], index) => {
-      const peptides: PeptideEvidence[] = [...group.peptides.values()].map(
-        (peptide) => {
-          const occurrences = peptide.occurrences ?? [];
-          const first = occurrences[0] ?? { start: 0, end: 0 };
-          const intensities = [...peptide.intensities.values()];
-          const totalArea = mean(intensities);
-          return {
-            key: `${peptide.sequence}:${first.start}-${first.end}`,
-            sequence: peptide.sequence,
-            modifiedSequence: peptide.modifications.size
-              ? `${peptide.sequence} [${[...peptide.modifications].join("; ")}]`
-              : peptide.sequence,
-            start: first.start,
-            end: first.end,
-            totalArea,
-            proteotypic:
-              (sequenceOwners.get(peptide.sequence)?.size ?? 0) === 1,
-            intensityObservationCount: intensities.length,
-            minimumIntensity: Math.min(...intensities),
-            maximumIntensity: Math.max(...intensities),
-            occurrences,
-          };
-        },
-      );
-      const top3Sum = [...peptides]
-        .sort((left, right) => right.totalArea - left.totalArea)
-        .slice(0, 3)
-        .reduce((sum, peptide) => sum + peptide.totalArea, 0);
-      return {
-        id: `${input.side}:${sequence.slice(0, 18)}:${index}`,
-        side: input.side,
-        sequence,
-        length: sequence.length,
-        accessions: [...group.accessions],
-        names: [...group.names],
-        descriptions: [...group.descriptions],
-        preferredNames: [...group.preferredNames],
-        peptides,
-        peptideCount: peptides.length,
-        uniquePeptideCount: peptides.length,
-        top3Sum,
-        totalArea: peptides.reduce(
-          (sum, peptide) => sum + peptide.totalArea,
-          0,
-        ),
-      };
-    },
-  );
+      },
+    );
+    const top3Sum = [...peptides]
+      .sort((left, right) => right.totalArea - left.totalArea)
+      .slice(0, 3)
+      .reduce((sum, peptide) => sum + peptide.totalArea, 0);
+    return {
+      id: `${input.side}:source-group:${index}`,
+      side: input.side,
+      sequence,
+      length: sequence.length,
+      accessions: group.accessions,
+      names: group.references
+        .map((reference) => reference.name)
+        .filter(Boolean),
+      descriptions: group.references
+        .map((reference) => reference.description)
+        .filter(Boolean),
+      preferredNames: group.references
+        .map((reference) => reference.preferredName)
+        .filter(Boolean),
+      peptides,
+      peptideCount: peptides.length,
+      uniquePeptideCount: peptides.length,
+      top3Sum,
+      totalArea: peptides.reduce((sum, peptide) => sum + peptide.totalArea, 0),
+      sourceGrouping: {
+        origin: "search-engine",
+        sourceFormat: "proteinpilot",
+        representativeAccession: representative.accession,
+      },
+    };
+  });
 
   return {
     summary,
@@ -700,7 +677,7 @@ export function parseProteinPilotSide(input: {
         sheetName: "ProteinPilot Peptide Summary",
         rowsRead: parsed.rowsRead,
         identifiedRows: acceptedRows,
-        proteinsBeforeFilter: proteins.size,
+        proteinsBeforeFilter: groups.size,
         proteinsAfterFilter: filtered.length,
         sequenceGroups: proteinGroups.length,
         warnings,
