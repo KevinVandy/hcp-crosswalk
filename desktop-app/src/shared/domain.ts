@@ -476,6 +476,11 @@ export type ComparisonCounts = {
   pairs: AssessmentCounts;
 };
 
+export type ProteinGroupPartition = {
+  old: { exactCounterpart: number; noExactCounterpart: number; total: number };
+  new: { exactCounterpart: number; noExactCounterpart: number; total: number };
+};
+
 export type ComparisonProject = {
   version: 2;
   createdAt: string;
@@ -620,6 +625,42 @@ export function deriveCounts(
     },
     bestOld,
     pairs,
+  };
+}
+
+export function deriveProteinGroupPartition(
+  rows: ComparisonRow[],
+  oldDatabase: ParsedDatabase,
+  newDatabase: ParsedDatabase,
+): ProteinGroupPartition {
+  const oldIds = new Set(oldDatabase.proteins.map((protein) => protein.id));
+  const newIds = new Set(newDatabase.proteins.map((protein) => protein.id));
+  const exactOldIds = new Set<string>();
+  const exactNewIds = new Set<string>();
+  for (const row of rows) {
+    if (
+      row.active === false ||
+      !row.exact ||
+      !row.oldProtein ||
+      !row.newProtein ||
+      !oldIds.has(row.oldProtein.id) ||
+      !newIds.has(row.newProtein.id)
+    )
+      continue;
+    exactOldIds.add(row.oldProtein.id);
+    exactNewIds.add(row.newProtein.id);
+  }
+  return {
+    old: {
+      exactCounterpart: exactOldIds.size,
+      noExactCounterpart: Math.max(0, oldIds.size - exactOldIds.size),
+      total: oldIds.size,
+    },
+    new: {
+      exactCounterpart: exactNewIds.size,
+      noExactCounterpart: Math.max(0, newIds.size - exactNewIds.size),
+      total: newIds.size,
+    },
   };
 }
 

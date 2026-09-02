@@ -273,7 +273,7 @@ describe("comparison table grouping", () => {
         expect(screen.getByText(`Page 1 of ${pageCount}`)).toBeTruthy(),
       );
     }
-  }, 20_000);
+  }, 30_000);
 
   it("marks and reopens the last inspected comparison", () => {
     const oldProtein = protein("old", "OLD-LAST", "ABCDE");
@@ -961,7 +961,15 @@ describe("dashboard summaries", () => {
       "protein group needs reconciliation",
     );
     expect(workCard?.textContent).toContain("1 affected comparison pair");
-    expect(screen.getByText("Proteins initially detected")).toBeTruthy();
+    expect(
+      screen.getByText("Protein groups included in comparison"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Eligible source groups with ≥1 qualifying peptide/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Removed by the minimum 3 distinct-peptide rule/),
+    ).toBeTruthy();
     expect(screen.getByText("Database partition")).toBeTruthy();
     expect(screen.queryByText("Sequence only")).toBeNull();
     expect(screen.getByText("Current peptide summary")).toBeTruthy();

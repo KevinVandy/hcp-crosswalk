@@ -46,7 +46,10 @@ import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { applyProjectSettings } from "@/lib/domain";
+import {
+  applyProjectSettings,
+  deriveProteinGroupPartition,
+} from "@/lib/domain";
 import { summarizeDetectedPeptides } from "@/lib/comparison-view";
 import { cn } from "@/lib/utils";
 import type {
@@ -71,7 +74,12 @@ import {
 import type { TableExportFormat } from "@shared/ipc";
 
 const proteinChartConfig = {
-  value: { label: "Proteins", color: "var(--chart-2)" },
+  value: { label: "Protein groups", color: "var(--chart-2)" },
+} satisfies ChartConfig;
+
+const partitionChartConfig = {
+  exact: { label: "Exact counterpart", color: "#059669" },
+  withoutExact: { label: "No exact counterpart", color: "#64748b" },
 } satisfies ChartConfig;
 
 const peptideChartConfig = {
@@ -336,35 +344,57 @@ export function ProteinDashboard({
   const reconciliation =
     project.reconciliation ??
     initializeProjectReconciliation(project).reconciliation!;
-  const initialProteinData = [
+  const includedProteinData = [
     {
       label: "Old search",
-      value: project.oldDatabase.summary.proteinsBeforeFilter,
+      value: effective.oldDatabase.proteins.length,
       fill: "#64748b",
     },
     {
       label: "New search",
-      value: project.newDatabase.summary.proteinsBeforeFilter,
+      value: effective.newDatabase.proteins.length,
       fill: "#0ea5e9",
     },
   ];
-  const chartData = [
+  const groupPartition = deriveProteinGroupPartition(
+    activeRows,
+    effective.oldDatabase,
+    effective.newDatabase,
+  );
+  const partitionData = [
     {
-      label: "Exact",
-      value: project.counts.databasePartition.both,
-      fill: "#059669",
+      label: "Old search",
+      exact: groupPartition.old.exactCounterpart,
+      withoutExact: groupPartition.old.noExactCounterpart,
+      total: groupPartition.old.total,
     },
     {
-      label: "Old only",
-      value: project.counts.databasePartition.oldOnly,
-      fill: "#64748b",
-    },
-    {
-      label: "New only",
-      value: project.counts.databasePartition.newOnly,
-      fill: "#0ea5e9",
+      label: "New search",
+      exact: groupPartition.new.exactCounterpart,
+      withoutExact: groupPartition.new.noExactCounterpart,
+      total: groupPartition.new.total,
     },
   ];
+  const oldRemovedByMinimum = Math.max(
+    0,
+    project.oldDatabase.summary.proteinsBeforeFilter -
+      project.oldDatabase.summary.proteinsAfterFilter,
+  );
+  const newRemovedByMinimum = Math.max(
+    0,
+    project.newDatabase.summary.proteinsBeforeFilter -
+      project.newDatabase.summary.proteinsAfterFilter,
+  );
+  const oldAnalystExcluded = Math.max(
+    0,
+    project.oldDatabase.summary.proteinsAfterFilter -
+      effective.oldDatabase.proteins.length,
+  );
+  const newAnalystExcluded = Math.max(
+    0,
+    project.newDatabase.summary.proteinsAfterFilter -
+      effective.newDatabase.proteins.length,
+  );
   const peptideSummary = summarizeDetectedPeptides(
     effective.oldDatabase.proteins,
     effective.newDatabase.proteins,
@@ -801,12 +831,12 @@ export function ProteinDashboard({
         <Card className="gap-4">
           <CardHeader>
             <CardTitle>
-              <HelpLabel tooltip="Counts search-reported protein accessions with identified evidence before HCP Crosswalk applies its minimum-peptide filter, reconciliation, or analyst exclusions. These original-search totals remain stable as the analysis changes.">
-                Proteins initially detected
+              <HelpLabel tooltip="Counts native search-engine protein groups currently included in comparison and reconciliation after the configured minimum-peptide rule and any analyst exclusions. A multi-accession protein group counts once.">
+                Protein groups included in comparison
               </HelpLabel>
             </CardTitle>
             <CardDescription>
-              Search-reported proteins before HCP Crosswalk filtering.
+              Current group totals after evidence filtering and exclusions.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -815,7 +845,7 @@ export function ProteinDashboard({
               className="aspect-auto h-[220px] w-full"
             >
               <BarChart
-                data={initialProteinData}
+                data={includedProteinData}
                 margin={{ top: 22, left: 0, right: 6 }}
               >
                 <CartesianGrid vertical={false} />
@@ -844,35 +874,47 @@ export function ProteinDashboard({
                 </Bar>
               </BarChart>
             </ChartContainer>
-            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
-              <span>
-                Retained after initial peptide filtering:{" "}
-                {project.oldDatabase.summary.proteinsAfterFilter.toLocaleString()}{" "}
+            <div className="mt-2 space-y-1.5 border-t pt-3 text-center text-[11px] text-muted-foreground">
+              <p>
+                Eligible source groups with ≥1 qualifying peptide:{" "}
+                {project.oldDatabase.summary.proteinsBeforeFilter.toLocaleString()}{" "}
                 Old ·{" "}
-                {project.newDatabase.summary.proteinsAfterFilter.toLocaleString()}{" "}
+                {project.newDatabase.summary.proteinsBeforeFilter.toLocaleString()}{" "}
                 New
-              </span>
+              </p>
+              <p>
+                Removed by the minimum {project.settings.minimumPeptides}{" "}
+                distinct-peptide rule: {oldRemovedByMinimum.toLocaleString()}{" "}
+                Old · {newRemovedByMinimum.toLocaleString()} New
+              </p>
+              {(oldAnalystExcluded > 0 || newAnalystExcluded > 0) && (
+                <p>
+                  Currently removed by analyst exclusions or resulting evidence
+                  changes: {oldAnalystExcluded.toLocaleString()} Old ·{" "}
+                  {newAnalystExcluded.toLocaleString()} New
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
         <Card className="gap-4">
           <CardHeader>
             <CardTitle>
-              <HelpLabel tooltip="This chart partitions the proteins currently included after filtering and analyst exclusions. Old only and New only mean no exact full-sequence match was detected; those records can still have a close candidate in the other database.">
+              <HelpLabel tooltip="For each search, this chart partitions currently included native protein groups by whether their representative sequence has at least one exact full-sequence counterpart in the other search. Every segment counts protein groups, including many-to-many exact relationships.">
                 Database partition
               </HelpLabel>
             </CardTitle>
             <CardDescription>
-              Currently included proteins by exact full-sequence identity.
+              Included groups with or without an exact sequence counterpart.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <ChartContainer
-              config={proteinChartConfig}
+              config={partitionChartConfig}
               className="aspect-auto h-[220px] w-full"
             >
               <BarChart
-                data={chartData}
+                data={partitionData}
                 margin={{ top: 22, left: 0, right: 6 }}
               >
                 <CartesianGrid vertical={false} />
@@ -882,9 +924,19 @@ export function ProteinDashboard({
                   cursor={false}
                   content={<ChartTooltipContent hideLabel />}
                 />
-                <Bar dataKey="value" radius={[5, 5, 0, 0]}>
+                <Bar
+                  dataKey="exact"
+                  stackId="partition"
+                  fill="var(--color-exact)"
+                />
+                <Bar
+                  dataKey="withoutExact"
+                  stackId="partition"
+                  fill="var(--color-withoutExact)"
+                  radius={[5, 5, 0, 0]}
+                >
                   <LabelList
-                    dataKey="value"
+                    dataKey="total"
                     position="top"
                     offset={8}
                     formatter={(value) =>
@@ -895,16 +947,21 @@ export function ProteinDashboard({
                 </Bar>
               </BarChart>
             </ChartContainer>
-            <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
-              <HelpLabel tooltip="The same complete amino-acid sequence was detected in both searches. Metadata such as accession, name, or description may still have changed.">
-                Exact
-              </HelpLabel>
-              <HelpLabel tooltip="No identical full-length sequence was detected in the New search. The protein can still map to a similar New candidate during approximate matching.">
-                Old only
-              </HelpLabel>
-              <HelpLabel tooltip="No identical full-length sequence was detected in the Old search. It may represent a database revision, altered isoform, fragment, or genuinely unmatched candidate.">
-                New only
-              </HelpLabel>
+            <div className="mt-2 space-y-1.5 border-t pt-3 text-center text-[11px] text-muted-foreground">
+              <p>
+                <HelpLabel tooltip="A protein group whose representative complete amino-acid sequence has at least one exact counterpart in the other search. Each Old and New group is counted once, even in a many-to-many exact relationship.">
+                  Exact counterpart
+                </HelpLabel>
+                : {groupPartition.old.exactCounterpart.toLocaleString()} Old ·{" "}
+                {groupPartition.new.exactCounterpart.toLocaleString()} New
+              </p>
+              <p>
+                <HelpLabel tooltip="No identical representative full-length sequence was detected in the other search. The group can still map to a similar candidate through shared-peptide or sequence evidence.">
+                  No exact counterpart
+                </HelpLabel>
+                : {groupPartition.old.noExactCounterpart.toLocaleString()} Old ·{" "}
+                {groupPartition.new.noExactCounterpart.toLocaleString()} New
+              </p>
             </div>
           </CardContent>
         </Card>

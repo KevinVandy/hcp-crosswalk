@@ -5,7 +5,9 @@ import {
   applyThresholds,
   balancedSettings,
   buildPeptidePairMetrics,
+  deriveProteinGroupPartition,
   type ComparisonRow,
+  type ParsedDatabase,
   type PeptideEvidence,
   type ProteinGroup,
 } from "./domain";
@@ -80,6 +82,47 @@ function row(
 }
 
 describe("version-2 evidence classification", () => {
+  it("partitions exact relationships in protein-group units", () => {
+    const oldOne = protein("old", "old-1", "ABCDEFGHIJK", []);
+    const oldTwo = protein("old", "old-2", "ABCDEFGHIJK", []);
+    const oldOnly = protein("old", "old-only", "OLDSEQUENCE", []);
+    const newOne = protein("new", "new-1", "ABCDEFGHIJK", []);
+    const newOnly = protein("new", "new-only", "NEWSEQUENCE", []);
+    const exactRow = (oldProtein: ProteinGroup): ComparisonRow => ({
+      ...row(oldProtein, newOne),
+      id: `exact:${oldProtein.id}:${newOne.id}`,
+      exact: true,
+    });
+    const database = (
+      side: "old" | "new",
+      proteins: ProteinGroup[],
+    ): ParsedDatabase => ({
+      side,
+      summary: {
+        fileName: `${side}.txt`,
+        sheetName: "test",
+        rowsRead: 0,
+        identifiedRows: 0,
+        proteinsBeforeFilter: proteins.length,
+        proteinsAfterFilter: proteins.length,
+        sequenceGroups: proteins.length,
+        warnings: [],
+      },
+      proteins,
+    });
+
+    expect(
+      deriveProteinGroupPartition(
+        [exactRow(oldOne), exactRow(oldTwo)],
+        database("old", [oldOne, oldTwo, oldOnly]),
+        database("new", [newOne, newOnly]),
+      ),
+    ).toEqual({
+      old: { exactCounterpart: 2, noExactCounterpart: 1, total: 3 },
+      new: { exactCounterpart: 1, noExactCounterpart: 1, total: 2 },
+    });
+  });
+
   it("uses the requested new-comparison defaults", () => {
     expect(balancedSettings).toMatchObject({
       minimumPeptides: 3,
