@@ -1114,13 +1114,69 @@ describe("dual-source comparison detail", () => {
   it("opens the full sequence explorer from the normalized alignment", () => {
     render(<SequenceAlignment row={row} />);
 
+    const inlineAnnotation = screen.getByLabelText(
+      "Inline alignment annotation",
+    );
+    expect(inlineAnnotation.children).toHaveLength(12);
+    expect(inlineAnnotation.textContent).toBe("||·|||||||||");
+    expect(inlineAnnotation.children[0]?.className).toContain("w-[1ch]");
+    expect(
+      inlineAnnotation.querySelector(
+        '[data-alignment-annotation="substitution"]',
+      )?.className,
+    ).toContain("text-rose-700");
+
     fireEvent.click(screen.getByRole("button", { name: "Open full sequence" }));
     expect(screen.getByText("Full sequence explorer")).toBeTruthy();
+    const fullAnnotation = screen.getByLabelText(
+      "Full sequence alignment annotation",
+    );
+    expect(fullAnnotation.children).toHaveLength(12);
+    expect((fullAnnotation.children[0] as HTMLElement).style.width).toBe(
+      "11px",
+    );
     expect(
       screen.getByRole("slider", { name: "Full sequence viewport" }),
     ).toBeTruthy();
     expect(screen.getByText("100.0%")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(screen.getByText("110.0%")).toBeTruthy();
+    expect((fullAnnotation.children[0] as HTMLElement).style.width).toBe(
+      "12.1px",
+    );
+  });
+
+  it("preserves blank annotation cells for alignment gaps", () => {
+    const gapOld = protein("old", "OLD-GAP", "ABCDE");
+    const gapNew = protein("new", "NEW-GAP", "ABXCDE");
+    const gapRow = comparison("gap", gapOld, gapNew, "related", 50);
+    gapRow.metrics!.hsps[0] = {
+      ...gapRow.metrics!.hsps[0],
+      oldStart: 1,
+      oldEnd: 5,
+      newStart: 1,
+      newEnd: 6,
+      oldAligned: "AB-CDE",
+      newAligned: "ABXCDE",
+      alignedLength: 6,
+      gaps: 1,
+      gapOpenings: 1,
+    };
+
+    render(<SequenceAlignment row={gapRow} />);
+
+    const annotation = screen.getByLabelText("Inline alignment annotation");
+    expect(annotation.children).toHaveLength(6);
+    expect([...annotation.children].map((cell) => cell.textContent)).toEqual([
+      "|",
+      "|",
+      "\u00a0",
+      "|",
+      "|",
+      "|",
+    ]);
+    expect(
+      annotation.children[2]?.getAttribute("data-alignment-annotation"),
+    ).toBe("only-new");
   });
 });

@@ -371,18 +371,33 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
                         ))}
                       </span>
                     </div>
-                    <div className="flex gap-3 text-muted-foreground/30">
+                    <div className="flex gap-3">
                       <span className="w-24 shrink-0" />
-                      <span>
-                        {line
-                          .map((column) =>
-                            column.type === "match"
+                      <span
+                        className="flex"
+                        aria-label="Inline alignment annotation"
+                      >
+                        {line.map((column, index) => (
+                          <span
+                            key={index}
+                            data-alignment-annotation={column.type}
+                            className={cn(
+                              "inline-flex w-[1ch] shrink-0 items-center justify-center text-center font-semibold",
+                              column.type === "match" && "text-foreground/70",
+                              column.type === "substitution" &&
+                                "text-rose-700 dark:text-rose-300",
+                              (column.type === "only-old" ||
+                                column.type === "only-new") &&
+                                "text-transparent",
+                            )}
+                          >
+                            {column.type === "match"
                               ? "|"
                               : column.type === "substitution"
                                 ? "·"
-                                : " ",
-                          )
-                          .join("")}
+                                : "\u00a0"}
+                          </span>
+                        ))}
                       </span>
                     </div>
                     <div className="flex gap-3">

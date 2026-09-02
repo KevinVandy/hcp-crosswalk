@@ -362,20 +362,32 @@ export function FullSequenceDialog({
               </span>
               <span className="flex">{renderResidues("old", true)}</span>
             </div>
-            <div className="flex text-muted-foreground/35">
+            <div className="flex">
               <span className="sticky left-0 z-10 w-28 shrink-0 bg-background/95 backdrop-blur" />
-              <span className="flex">
+              <span
+                className="flex"
+                aria-label="Full sequence alignment annotation"
+              >
                 {alignment.columns.map((column, index) => (
                   <span
                     key={index}
-                    className="inline-flex shrink-0 items-center justify-center"
+                    data-alignment-annotation={column.type}
+                    className={cn(
+                      "inline-flex shrink-0 items-center justify-center text-center font-semibold",
+                      column.type === "match" && "text-foreground/70",
+                      column.type === "substitution" &&
+                        "text-rose-700 dark:text-rose-300",
+                      (column.type === "only-old" ||
+                        column.type === "only-new") &&
+                        "text-transparent",
+                    )}
                     style={{ width: residueWidth }}
                   >
                     {column.type === "match"
                       ? "|"
                       : column.type === "substitution"
                         ? "·"
-                        : " "}
+                        : "\u00a0"}
                   </span>
                 ))}
               </span>
