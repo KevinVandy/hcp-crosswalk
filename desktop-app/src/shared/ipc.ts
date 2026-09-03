@@ -133,6 +133,15 @@ export type DesktopApi = {
     exclusionId: string,
     note: string,
   ) => Promise<ComparisonProject>;
+  runAlignmentRescue: (
+    comparisonId: string,
+    pairId: string,
+  ) => Promise<ComparisonProject>;
+  savePreferredAlignment: (
+    comparisonId: string,
+    pairId: string,
+    resultId: string,
+  ) => Promise<ComparisonProject>;
   importProject: () => Promise<AnalysisResponse | undefined>;
   exportProjectJson: (project: AnyComparisonProject) => Promise<ExportResponse>;
   exportProjectReport: (
@@ -177,6 +186,8 @@ export const ipcChannels = {
   saveWarningAcknowledgement: "comparisons:save-warning-acknowledgement",
   saveExclusion: "comparisons:save-exclusion",
   restoreExclusion: "comparisons:restore-exclusion",
+  runAlignmentRescue: "comparisons:run-alignment-rescue",
+  savePreferredAlignment: "comparisons:save-preferred-alignment",
   importProject: "comparisons:import",
   exportProjectJson: "comparisons:export-json",
   exportProjectReport: "comparisons:export-report-xlsx",

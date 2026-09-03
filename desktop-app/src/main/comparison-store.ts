@@ -3,11 +3,24 @@ import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type {
+  AlignmentRescueResult,
   AnyComparisonProject,
   ExclusionRequest,
   PairDisposition,
   StoredComparisonSummary,
 } from "../shared/domain";
+import {
+  alignmentEvidenceFingerprint,
+  alignmentRescueAlgorithmVersion,
+  appendAlignmentRescueResults,
+  isAlignmentResultCurrent,
+  selectPreferredAlignment,
+  summarizeSavedAlignment,
+} from "../shared/alignment-rescue";
+import {
+  buildPeptideAnchoredAlignment,
+  buildRefinedAlignment,
+} from "../shared/refined-alignment";
 import { applyAutomaticReviewStatus } from "../shared/domain";
 import {
   applyExclusion,
@@ -19,6 +32,10 @@ import {
   applyReconciliationDecision,
   initializeProjectReconciliation,
 } from "../shared/reconciliation";
+import {
+  runSensitivePairAlignment,
+  sensitiveBlastParameters,
+} from "../worker/blast";
 
 const comparisonIdPattern = /^[0-9a-f-]{36}$/i;
 
@@ -182,6 +199,119 @@ export async function saveWarningAcknowledgement(
     );
   }
   const updated = acknowledgeReconciliationWarning(project, warningId, note);
+  await saveStoredComparison(id, updated);
+  return updated;
+}
+
+export async function runPairAlignmentRescue(
+  id: string,
+  pairId: string,
+  blastBinDirectory?: string,
+) {
+  const project = await loadStoredComparison(id);
+  if (project.version !== 2) {
+    throw new Error(
+      "Version-1 projects are read-only. Reanalyze before running alignment rescue.",
+    );
+  }
+  const row = project.rows.find((entry) => entry.id === pairId);
+  if (!row?.oldProtein || !row.newProtein) {
+    throw new Error(
+      "Alignment rescue requires a complete Old/New protein pair.",
+    );
+  }
+  if (blastBinDirectory) process.env.BLAST_BIN_DIR = blastBinDirectory;
+  const generatedAt = new Date().toISOString();
+  const fingerprint = alignmentEvidenceFingerprint(row);
+  const sensitive = await runSensitivePairAlignment(
+    row.oldProtein,
+    row.newProtein,
+  );
+  const sensitiveAlignment = buildRefinedAlignment({
+    ...row,
+    metrics: sensitive.metrics,
+  });
+  const peptideAlignment = buildPeptideAnchoredAlignment(row);
+  const result = (
+    method: AlignmentRescueResult["method"],
+    oldAligned: string,
+    newAligned: string,
+    warnings: string[],
+    parameters: AlignmentRescueResult["parameters"],
+    metrics?: AlignmentRescueResult["metrics"],
+    engineVersion?: string,
+  ): AlignmentRescueResult => ({
+    id: `alignment:${pairId}:${generatedAt}:${method}:${randomUUID()}`,
+    method,
+    generatedAt,
+    algorithmVersion: alignmentRescueAlgorithmVersion,
+    evidenceFingerprint: fingerprint,
+    oldAligned,
+    newAligned,
+    statistics: summarizeSavedAlignment(row, oldAligned, newAligned),
+    warnings,
+    parameters,
+    metrics,
+    engineVersion,
+  });
+  const results = [
+    result(
+      "sensitive-blast",
+      sensitiveAlignment.oldAligned,
+      sensitiveAlignment.newAligned,
+      sensitiveAlignment.warnings,
+      sensitiveBlastParameters,
+      sensitive.metrics,
+      sensitive.engineVersion,
+    ),
+    result(
+      "peptide-anchored",
+      peptideAlignment.oldAligned,
+      peptideAlignment.newAligned,
+      peptideAlignment.warnings,
+      {
+        matrix: "BLOSUM62",
+        gapOpen: 10,
+        gapExtend: 0.5,
+        terminalGapPenalty: 0,
+        anchorType: "unique shared detected peptides",
+      },
+    ),
+  ];
+  const updated = appendAlignmentRescueResults(
+    project,
+    pairId,
+    results,
+    generatedAt,
+  );
+  await saveStoredComparison(id, updated);
+  return updated;
+}
+
+export async function savePreferredPairAlignment(
+  id: string,
+  pairId: string,
+  resultId: string,
+) {
+  const project = await loadStoredComparison(id);
+  if (project.version !== 2) {
+    throw new Error(
+      "Version-1 projects are read-only. Reanalyze before selecting an alignment.",
+    );
+  }
+  const row = project.rows.find((entry) => entry.id === pairId);
+  const result = project.alignmentRescue?.pairs[pairId]?.results.find(
+    (entry) => entry.id === resultId,
+  );
+  if (
+    resultId !== "standard" &&
+    (!row || !result || !isAlignmentResultCurrent(row, result))
+  ) {
+    throw new Error(
+      "This alignment is out of date. Run alignment rescue again before saving it as preferred.",
+    );
+  }
+  const updated = selectPreferredAlignment(project, pairId, resultId);
   await saveStoredComparison(id, updated);
   return updated;
 }

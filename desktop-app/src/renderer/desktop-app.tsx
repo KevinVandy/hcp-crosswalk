@@ -1139,6 +1139,41 @@ export function DesktopApp() {
     }
   };
 
+  const handleAlignmentRescue = async (pairId: string) => {
+    if (!activeId || legacyProject) return;
+    setSaveState("saving");
+    try {
+      const updated = await window.hcpCrosswalk.runAlignmentRescue(
+        activeId,
+        pairId,
+      );
+      setProject(updated);
+      setSaveState("saved");
+      void refreshSummaries();
+    } catch (caught) {
+      setSaveState("error");
+      throw caught;
+    }
+  };
+
+  const handlePreferredAlignment = async (pairId: string, resultId: string) => {
+    if (!activeId || legacyProject) return;
+    setSaveState("saving");
+    try {
+      const updated = await window.hcpCrosswalk.savePreferredAlignment(
+        activeId,
+        pairId,
+        resultId,
+      );
+      setProject(updated);
+      setSaveState("saved");
+      void refreshSummaries();
+    } catch (caught) {
+      setSaveState("error");
+      throw caught;
+    }
+  };
+
   const importProject = async () => {
     try {
       const result = await window.hcpCrosswalk.importProject();
@@ -1470,6 +1505,8 @@ export function DesktopApp() {
               onWarningAcknowledgement={handleWarningAcknowledgement}
               onExclusion={handleExclusion}
               onExclusionRestoration={handleExclusionRestoration}
+              onAlignmentRescue={handleAlignmentRescue}
+              onPreferredAlignment={handlePreferredAlignment}
               onExportJson={() => void exportJson()}
               onExportReport={() => void exportReport()}
               onNewProject={newComparison}

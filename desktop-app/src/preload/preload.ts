@@ -46,6 +46,17 @@ const api: DesktopApi = {
       exclusionId,
       note,
     }),
+  runAlignmentRescue: (comparisonId, pairId) =>
+    ipcRenderer.invoke(ipcChannels.runAlignmentRescue, {
+      comparisonId,
+      pairId,
+    }),
+  savePreferredAlignment: (comparisonId, pairId, resultId) =>
+    ipcRenderer.invoke(ipcChannels.savePreferredAlignment, {
+      comparisonId,
+      pairId,
+      resultId,
+    }),
   importProject: () => ipcRenderer.invoke(ipcChannels.importProject),
   reanalyzeLegacyProject: (project, settings) =>
     ipcRenderer.invoke(ipcChannels.reanalyzeLegacyProject, {

@@ -41,6 +41,8 @@ import {
   listStoredComparisons,
   loadStoredComparison,
   saveReconciliationDecision,
+  runPairAlignmentRescue,
+  savePreferredPairAlignment,
   saveExclusion,
   saveExclusionRestoration,
   saveWarningAcknowledgement,
@@ -502,6 +504,27 @@ function registerIpc() {
         input.comparisonId,
         input.exclusionId,
         input.note,
+      ),
+  );
+  ipcMain.handle(
+    ipcChannels.runAlignmentRescue,
+    (_event, input: { comparisonId: string; pairId: string }) =>
+      runPairAlignmentRescue(
+        input.comparisonId,
+        input.pairId,
+        resolveBlastBinDirectory(),
+      ),
+  );
+  ipcMain.handle(
+    ipcChannels.savePreferredAlignment,
+    (
+      _event,
+      input: { comparisonId: string; pairId: string; resultId: string },
+    ) =>
+      savePreferredPairAlignment(
+        input.comparisonId,
+        input.pairId,
+        input.resultId,
       ),
   );
   ipcMain.handle(ipcChannels.importProject, async () => {

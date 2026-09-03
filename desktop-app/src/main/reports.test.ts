@@ -21,6 +21,10 @@ import type {
   ProteinGroup,
 } from "../shared/domain";
 import { applyExclusion } from "../shared/exclusions";
+import {
+  alignmentEvidenceFingerprint,
+  summarizeSavedAlignment,
+} from "../shared/alignment-rescue";
 
 const directories: string[] = [];
 
@@ -156,7 +160,45 @@ describe("complete Excel report", () => {
     const destination =
       process.env.HCP_REPORT_SAMPLE_PATH || join(directory, "report.xlsx");
     await mkdir(join(destination, ".."), { recursive: true });
-    await writeComparisonWorkbook(project(), destination);
+    const reportedProject = project();
+    const accepted = reportedProject.rows[0]!;
+    const fingerprint = alignmentEvidenceFingerprint(accepted);
+    const savedAlignment = {
+      id: "saved-sensitive-alignment",
+      method: "sensitive-blast" as const,
+      generatedAt: "2026-09-01T12:00:00.000Z",
+      algorithmVersion: "1.0" as const,
+      evidenceFingerprint: fingerprint,
+      oldAligned: accepted.oldProtein!.sequence,
+      newAligned: accepted.newProtein!.sequence,
+      statistics: summarizeSavedAlignment(
+        accepted,
+        accepted.oldProtein!.sequence,
+        accepted.newProtein!.sequence,
+      ),
+      warnings: [],
+      parameters: { matrix: "BLOSUM45", wordSize: 2 },
+    };
+    reportedProject.alignmentRescue = {
+      pairs: {
+        accepted: {
+          pairId: accepted.id,
+          preferredResultId: savedAlignment.id,
+          recommendedResultId: savedAlignment.id,
+          results: [savedAlignment],
+          history: [
+            {
+              id: "alignment-audit-1",
+              type: "rescue-run",
+              timestamp: savedAlignment.generatedAt,
+              resultIds: [savedAlignment.id],
+              note: "Generated rescue alternatives.",
+            },
+          ],
+        },
+      },
+    };
+    await writeComparisonWorkbook(reportedProject, destination);
 
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.readFile(destination);
@@ -180,6 +222,7 @@ describe("complete Excel report", () => {
       "Audit Trail",
       "Pair Peptide Evidence",
       "BLAST HSPs",
+      "Alignment Results",
       "Settings and Provenance",
     ]);
 
@@ -229,6 +272,11 @@ describe("complete Excel report", () => {
     expect(warnings.rowCount).toBe(2);
     expect(warnings.getCell("A2").value).toBe("Active");
     expect(warnings.getCell("E2").value).toBe("OLD-1");
+    const alignments = workbook.getWorksheet("Alignment Results")!;
+    expect(alignments.rowCount).toBe(3);
+    expect(alignments.getCell("C3").value).toBe("Sensitive BLAST");
+    expect(alignments.getCell("E3").value).toBe(true);
+    expect(workbook.getWorksheet("Audit Trail")!.rowCount).toBeGreaterThan(1);
   });
 
   it("reports ProteinPilot normalization, review decisions, and retained standards", async () => {

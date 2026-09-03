@@ -284,6 +284,8 @@ export function ProteinDashboard({
   onWarningAcknowledgement,
   onExclusion,
   onExclusionRestoration,
+  onAlignmentRescue,
+  onPreferredAlignment,
   onExportJson,
   onExportReport,
   onNewProject,
@@ -305,6 +307,8 @@ export function ProteinDashboard({
   onWarningAcknowledgement?: (warningId: string, note: string) => Promise<void>;
   onExclusion?: (request: ExclusionRequest) => Promise<void>;
   onExclusionRestoration?: (exclusionId: string, note: string) => Promise<void>;
+  onAlignmentRescue?: (pairId: string) => Promise<void>;
+  onPreferredAlignment?: (pairId: string, resultId: string) => Promise<void>;
   onExportJson: () => void;
   onExportReport?: () => void;
   onNewProject: () => void;
@@ -1087,6 +1091,11 @@ export function ProteinDashboard({
         }
         onExportPairFasta={onExportPairFasta}
         onExclude={legacyReadOnly ? undefined : excludeEvidence}
+        alignmentRescue={
+          selected ? project.alignmentRescue?.pairs[selected.id] : undefined
+        }
+        onAlignmentRescue={legacyReadOnly ? undefined : onAlignmentRescue}
+        onPreferredAlignment={legacyReadOnly ? undefined : onPreferredAlignment}
       />
     </main>
   );

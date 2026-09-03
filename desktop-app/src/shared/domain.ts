@@ -253,6 +253,55 @@ export type PairMetrics = {
   metricDirection: BlastDirection;
 };
 
+export type AlignmentRescueMethod = "sensitive-blast" | "peptide-anchored";
+
+export type AlignmentRescueStatistics = {
+  identity: number;
+  alignedResidues: number;
+  exactResidues: number;
+  gaps: number;
+  oldCoverage: number;
+  newCoverage: number;
+  sharedPeptidesAligned: number;
+};
+
+export type AlignmentRescueResult = {
+  id: string;
+  method: AlignmentRescueMethod;
+  generatedAt: string;
+  algorithmVersion: "1.0";
+  evidenceFingerprint: string;
+  oldAligned: string;
+  newAligned: string;
+  statistics: AlignmentRescueStatistics;
+  warnings: string[];
+  engineVersion?: string;
+  parameters: Record<string, string | number | boolean>;
+  metrics?: PairMetrics;
+};
+
+export type AlignmentAuditEvent = {
+  id: string;
+  type: "rescue-run" | "preferred-alignment-changed";
+  timestamp: string;
+  resultIds: string[];
+  previousPreferredId?: string;
+  nextPreferredId?: string;
+  note: string;
+};
+
+export type PairAlignmentRescue = {
+  pairId: string;
+  preferredResultId: "standard" | string;
+  recommendedResultId?: string;
+  results: AlignmentRescueResult[];
+  history: AlignmentAuditEvent[];
+};
+
+export type AlignmentRescueState = {
+  pairs: Record<string, PairAlignmentRescue>;
+};
+
 export type PeptidePairMetrics = {
   oldDetectedCount: number;
   newDetectedCount: number;
@@ -505,6 +554,7 @@ export type ComparisonProject = {
   warningAcknowledgements?: WarningAcknowledgement[];
   exclusions?: ExclusionState;
   normalization?: NormalizationProvenance;
+  alignmentRescue?: AlignmentRescueState;
 };
 
 export type AnyComparisonProject = ComparisonProject | LegacyComparisonProject;

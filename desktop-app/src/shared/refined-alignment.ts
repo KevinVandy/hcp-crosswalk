@@ -273,10 +273,12 @@ function buildAnchors(row: ComparisonRow) {
   return anchors;
 }
 
-export function buildRefinedAlignment(row: ComparisonRow): RefinedAlignment {
+function alignWithAnchors(
+  row: ComparisonRow,
+  anchors: AnchorBlock[],
+): RefinedAlignment {
   const oldSequence = row.oldProtein?.sequence ?? "";
   const newSequence = row.newProtein?.sequence ?? "";
-  const anchors = buildAnchors(row);
   const oldParts: string[] = [];
   const newParts: string[] = [];
   const warnings: string[] = [];
@@ -324,4 +326,21 @@ export function buildRefinedAlignment(row: ComparisonRow): RefinedAlignment {
     ),
     warnings,
   };
+}
+
+export function buildRefinedAlignment(row: ComparisonRow): RefinedAlignment {
+  return alignWithAnchors(row, buildAnchors(row));
+}
+
+export function buildPeptideAnchoredAlignment(
+  row: ComparisonRow,
+): RefinedAlignment {
+  const anchors: AnchorBlock[] = [];
+  for (const anchor of peptideAnchors(row).sort(
+    (left, right) =>
+      left.oldStart - right.oldStart || left.newStart - right.newStart,
+  )) {
+    if (fitsBetween(anchor, anchors.at(-1), undefined)) anchors.push(anchor);
+  }
+  return alignWithAnchors(row, anchors);
 }

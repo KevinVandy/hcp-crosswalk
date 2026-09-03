@@ -300,7 +300,7 @@ export function buildBlastHspAlignment(
   );
 }
 
-function buildAlignmentFromStrings(
+export function buildAlignmentFromStrings(
   oldAligned: string,
   newAligned: string,
   oldProtein?: ProteinGroup,

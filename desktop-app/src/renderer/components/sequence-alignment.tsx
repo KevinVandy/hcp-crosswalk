@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlignLeft,
+  Check,
   GitCompareArrows,
+  LoaderCircle,
   Maximize2,
   Minus,
   Plus,
@@ -16,6 +18,7 @@ import { Slider } from "@/components/ui/slider";
 import {
   buildNormalizedAlignment,
   buildBlastHspAlignment,
+  buildAlignmentFromStrings,
   normalizeComparisonSides,
 } from "@/lib/comparison-view";
 import { buildRefinedAlignment } from "@shared/refined-alignment";
@@ -24,7 +27,16 @@ import type {
   AlignmentChangeType,
   NormalizedAlignmentColumn,
 } from "@/lib/comparison-view";
-import type { ComparisonRow } from "@/lib/domain";
+import type { ComparisonRow, PairAlignmentRescue } from "@/lib/domain";
+import { isAlignmentResultCurrent } from "@shared/alignment-rescue";
+import { toast } from "sonner";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 function formatNumber(value: number, digits = 0) {
   return value.toLocaleString(undefined, { maximumFractionDigits: digits });
@@ -57,19 +69,69 @@ function residueClass(
   );
 }
 
-export function SequenceAlignment({ row }: { row: ComparisonRow }) {
+function methodLabel(method: "sensitive-blast" | "peptide-anchored") {
+  return method === "sensitive-blast" ? "Sensitive BLAST" : "Peptide-anchored";
+}
+
+export function SequenceAlignment({
+  row,
+  rescue,
+  onRunRescue,
+  onSavePreferred,
+}: {
+  row: ComparisonRow;
+  rescue?: PairAlignmentRescue;
+  onRunRescue?: () => Promise<void>;
+  onSavePreferred?: (resultId: string) => Promise<void>;
+}) {
   const [view, setView] = useState<"refined" | "blast" | "diff">("refined");
   const [zoom, setZoom] = useState(100);
   const [explorerOpen, setExplorerOpen] = useState(false);
-  const sides = normalizeComparisonSides(row);
-  const alignment = useMemo(
-    () =>
-      view === "blast"
-        ? buildBlastHspAlignment(row)
-        : buildNormalizedAlignment(row),
-    [row, view],
+  const [runningRescue, setRunningRescue] = useState(false);
+  const [savingPreferred, setSavingPreferred] = useState(false);
+  const storedPreferredResultId = rescue?.preferredResultId ?? "standard";
+  const preferredIsCurrent =
+    rescue?.preferredResultId === "standard" ||
+    rescue?.results.some(
+      (result) =>
+        result.id === rescue.preferredResultId &&
+        isAlignmentResultCurrent(row, result),
+    );
+  const effectivePreferred = preferredIsCurrent
+    ? (rescue?.preferredResultId ?? "standard")
+    : "standard";
+  const [selectedResultId, setSelectedResultId] =
+    useState<string>(effectivePreferred);
+  useEffect(() => {
+    setSelectedResultId(effectivePreferred);
+    setView("refined");
+  }, [row.id, effectivePreferred]);
+  const selectedResult = rescue?.results.find(
+    (result) => result.id === selectedResultId,
   );
+  const displayMetrics = selectedResult ? selectedResult.metrics : row.metrics;
+  const sides = normalizeComparisonSides(row);
+  const alignment = useMemo(() => {
+    if (selectedResult) {
+      if (view === "blast" && selectedResult.metrics) {
+        return buildBlastHspAlignment({
+          ...row,
+          metrics: selectedResult.metrics,
+        });
+      }
+      return buildAlignmentFromStrings(
+        selectedResult.oldAligned,
+        selectedResult.newAligned,
+        row.oldProtein,
+        row.newProtein,
+      );
+    }
+    return view === "blast"
+      ? buildBlastHspAlignment(row)
+      : buildNormalizedAlignment(row);
+  }, [row, selectedResult, view]);
   const refined = useMemo(() => buildRefinedAlignment(row), [row]);
+  const displayWarnings = selectedResult?.warnings ?? refined.warnings;
 
   if (!sides.oldProtein || !sides.newProtein) {
     return (
@@ -114,6 +176,179 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
 
   return (
     <div className="space-y-4">
+      <div className="rounded-xl border border-violet-500/25 bg-violet-500/5 p-4">
+        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Alignment result</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Rescue runs only for this pair. Every generated result remains
+              available and does not change reconciliation decisions.
+            </p>
+            <Select
+              value={selectedResultId}
+              onValueChange={(value) => {
+                if (value) {
+                  setSelectedResultId(value);
+                  setView("refined");
+                }
+              }}
+            >
+              <SelectTrigger
+                className="mt-3 w-full max-w-xl bg-background"
+                aria-label="Alignment result"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="standard">Standard alignment</SelectItem>
+                {[...(rescue?.results ?? [])].reverse().map((result) => {
+                  const current = isAlignmentResultCurrent(row, result);
+                  return (
+                    <SelectItem key={result.id} value={result.id}>
+                      {methodLabel(result.method)} ·{" "}
+                      {new Date(result.generatedAt).toLocaleString()}
+                      {!current ? " · out of date" : ""}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {onRunRescue && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={runningRescue}
+                onClick={async () => {
+                  setRunningRescue(true);
+                  try {
+                    await onRunRescue();
+                    toast.success("Alignment rescue completed for this pair");
+                  } catch (caught) {
+                    toast.error(
+                      caught instanceof Error
+                        ? caught.message
+                        : "Alignment rescue failed",
+                    );
+                  } finally {
+                    setRunningRescue(false);
+                  }
+                }}
+              >
+                {runningRescue ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  <GitCompareArrows />
+                )}
+                {runningRescue ? "Running rescue…" : "Run alignment rescue"}
+              </Button>
+            )}
+            {onSavePreferred && (
+              <Button
+                type="button"
+                disabled={
+                  savingPreferred ||
+                  storedPreferredResultId === selectedResultId ||
+                  Boolean(
+                    selectedResult &&
+                    !isAlignmentResultCurrent(row, selectedResult),
+                  )
+                }
+                onClick={async () => {
+                  setSavingPreferred(true);
+                  try {
+                    await onSavePreferred(selectedResultId);
+                    toast.success("Preferred alignment saved");
+                  } catch (caught) {
+                    toast.error(
+                      caught instanceof Error
+                        ? caught.message
+                        : "Preferred alignment could not be saved",
+                    );
+                  } finally {
+                    setSavingPreferred(false);
+                  }
+                }}
+              >
+                {savingPreferred ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  <Check />
+                )}
+                {storedPreferredResultId === selectedResultId
+                  ? "Preferred"
+                  : "Save as preferred"}
+              </Button>
+            )}
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+          {selectedResultId === "standard" ? (
+            <Badge variant="secondary">Standard analysis</Badge>
+          ) : selectedResult ? (
+            <>
+              <Badge variant="secondary">
+                {methodLabel(selectedResult.method)}
+              </Badge>
+              {rescue?.recommendedResultId === selectedResult.id && (
+                <Badge>Recommended from latest run</Badge>
+              )}
+              <Badge variant="outline">
+                {formatNumber(selectedResult.statistics.identity, 1)}% identity
+              </Badge>
+              <Badge variant="outline">
+                {formatNumber(selectedResult.statistics.oldCoverage, 1)}% Old
+                coverage
+              </Badge>
+              <Badge variant="outline">
+                {formatNumber(selectedResult.statistics.newCoverage, 1)}% New
+                coverage
+              </Badge>
+              <Badge variant="outline">
+                {selectedResult.statistics.sharedPeptidesAligned} shared
+                peptides aligned
+              </Badge>
+              {!isAlignmentResultCurrent(row, selectedResult) && (
+                <Badge
+                  className="border-amber-500 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                  variant="outline"
+                >
+                  Out of date — rerun rescue before saving
+                </Badge>
+              )}
+            </>
+          ) : null}
+          {storedPreferredResultId === selectedResultId && (
+            <Badge className="bg-emerald-700 text-white">Opens first</Badge>
+          )}
+          {rescue && !preferredIsCurrent && (
+            <Badge
+              className="border-amber-500 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+              variant="outline"
+            >
+              Saved preferred result is out of date; Standard opened
+            </Badge>
+          )}
+        </div>
+        {rescue?.history.length ? (
+          <div className="mt-3 border-t pt-3">
+            <p className="text-xs font-semibold">Alignment audit history</p>
+            <div className="mt-2 max-h-28 space-y-2 overflow-y-auto text-[11px] text-muted-foreground">
+              {[...rescue.history].reverse().map((event) => (
+                <p key={event.id}>
+                  <span className="font-medium text-foreground">
+                    {event.type === "rescue-run"
+                      ? "Rescue run"
+                      : "Preferred alignment changed"}
+                  </span>{" "}
+                  · {new Date(event.timestamp).toLocaleString()} · {event.note}
+                </p>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
       <div className="rounded-xl border bg-muted/20 p-4">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
           <div>
@@ -133,13 +368,15 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
               >
                 <AlignLeft /> Refined
               </Button>
-              <Button
-                size="sm"
-                variant={view === "blast" ? "secondary" : "ghost"}
-                onClick={() => setView("blast")}
-              >
-                <AlignLeft /> BLAST HSPs
-              </Button>
+              {(!selectedResult || selectedResult.metrics) && (
+                <Button
+                  size="sm"
+                  variant={view === "blast" ? "secondary" : "ghost"}
+                  onClick={() => setView("blast")}
+                >
+                  <AlignLeft /> BLAST HSPs
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant={view === "diff" ? "secondary" : "ghost"}
@@ -190,7 +427,7 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
             {alignment.counts["only-new"]} only in New
           </Badge>
         </div>
-        {(row.metrics?.hsps.length ?? 0) > 0 && (
+        {(displayMetrics?.hsps.length ?? 0) > 0 && (
           <div className="mt-4 space-y-2 rounded-lg border bg-background/70 p-3">
             <div className="flex items-center justify-between gap-3 text-[10px] text-muted-foreground">
               <HelpLabel tooltip="Each bar is one BLAST high-scoring segment pair positioned on the complete Old or New protein. Solid bars belong to the non-overlapping chain used for aggregate identity and coverage; outlined bars remain available for audit but are not double-counted.">
@@ -199,9 +436,9 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
                 </span>
               </HelpLabel>
               <span>
-                {row.metrics?.selectedHspIds.length ?? 0} selected ·{" "}
-                {(row.metrics?.hsps.length ?? 0) -
-                  (row.metrics?.selectedHspIds.length ?? 0)}{" "}
+                {displayMetrics?.selectedHspIds.length ?? 0} selected ·{" "}
+                {(displayMetrics?.hsps.length ?? 0) -
+                  (displayMetrics?.selectedHspIds.length ?? 0)}{" "}
                 alternate
               </span>
             </div>
@@ -214,7 +451,7 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
                     {side}
                   </span>
                   <div className="relative h-3 flex-1 rounded bg-muted">
-                    {row.metrics?.hsps.map((hsp) => {
+                    {displayMetrics?.hsps.map((hsp) => {
                       const start =
                         side === "old" ? hsp.oldStart : hsp.newStart;
                       const end = side === "old" ? hsp.oldEnd : hsp.newEnd;
@@ -245,11 +482,11 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
 
       {view !== "diff" ? (
         <>
-          {view === "refined" && refined.warnings.length > 0 && (
+          {view === "refined" && displayWarnings.length > 0 && (
             <Alert className="border-amber-300/60 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30">
               <AlertTitle>Alignment refinement limit reached</AlertTitle>
               <AlertDescription>
-                {refined.warnings.join(" ")} The affected region is not shown as
+                {displayWarnings.join(" ")} The affected region is not shown as
                 a biological match.
               </AlertDescription>
             </Alert>
@@ -521,7 +758,7 @@ export function SequenceAlignment({ row }: { row: ComparisonRow }) {
         alignment={alignment}
         oldProtein={sides.oldProtein}
         newProtein={sides.newProtein}
-        hsps={row.metrics?.hsps}
+        hsps={displayMetrics?.hsps}
       />
     </div>
   );

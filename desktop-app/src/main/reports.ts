@@ -1,4 +1,9 @@
 import ExcelJS from "exceljs";
+import {
+  alignmentEvidenceFingerprint,
+  isAlignmentResultCurrent,
+} from "../shared/alignment-rescue";
+import { buildRefinedAlignment } from "../shared/refined-alignment";
 
 import { normalizeReviewStatus, reviewStatusLabels } from "../shared/domain";
 import type { AnyComparisonProject, ComparisonProject } from "../shared/domain";
@@ -205,6 +210,10 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       "Peptide evidence placed in the context of each candidate pair.",
     ],
     ["BLAST HSPs", "Retained sequence-alignment segments for reproducibility."],
+    [
+      "Alignment Results",
+      "Standard and analyst-triggered rescue alignments, preferred selection, settings, statistics, and complete aligned sequences.",
+    ],
     [
       "Settings and Provenance",
       "Analysis thresholds, input hashes, engine version, and BLAST parameters.",
@@ -980,6 +989,26 @@ function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       note: acknowledgement.note,
     });
   }
+  for (const pair of Object.values(project.alignmentRescue?.pairs ?? {})) {
+    const row = rowsById.get(pair.pairId);
+    for (const event of pair.history) {
+      sheet.addRow({
+        eventType:
+          event.type === "rescue-run"
+            ? "Alignment rescue run"
+            : "Preferred alignment changed",
+        eventId: event.id,
+        timestamp: event.timestamp,
+        pairId: pair.pairId,
+        oldAccessions: row?.oldProtein?.accessions.join("; ") ?? null,
+        newAccessions: row?.newProtein?.accessions.join("; ") ?? null,
+        previous: event.previousPreferredId ?? null,
+        next: event.nextPreferredId ?? event.resultIds.join("; "),
+        origin: "analyst",
+        note: event.note,
+      });
+    }
+  }
 }
 
 function addReconciliationWarnings(
@@ -1179,6 +1208,91 @@ function addBlastHsps(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       });
     }
   }
+}
+
+function addAlignmentResults(
+  workbook: ExcelJS.Workbook,
+  project: ComparisonProject,
+) {
+  const sheet = workbook.addWorksheet("Alignment Results");
+  configureSheet(sheet, [
+    { header: "Comparison ID", key: "pairId", width: 42 },
+    { header: "Result ID", key: "resultId", width: 62 },
+    { header: "Method", key: "method", width: 24 },
+    { header: "Generated at", key: "generatedAt", width: 26 },
+    { header: "Preferred", key: "preferred", width: 12 },
+    { header: "Recommended latest", key: "recommended", width: 20 },
+    { header: "Current evidence", key: "current", width: 18 },
+    { header: "Identity %", key: "identity", width: 14 },
+    { header: "Old coverage %", key: "oldCoverage", width: 16 },
+    { header: "New coverage %", key: "newCoverage", width: 16 },
+    { header: "Aligned residues", key: "alignedResidues", width: 18 },
+    { header: "Exact residues", key: "exactResidues", width: 16 },
+    { header: "Gap positions", key: "gaps", width: 14 },
+    { header: "Shared peptides aligned", key: "sharedPeptides", width: 24 },
+    { header: "Engine version", key: "engineVersion", width: 22 },
+    { header: "Parameters", key: "parameters", width: 70 },
+    { header: "Warnings", key: "warnings", width: 70 },
+    { header: "Old aligned", key: "oldAligned", width: 90 },
+    { header: "New aligned", key: "newAligned", width: 90 },
+  ]);
+  const rowsById = new Map(project.rows.map((row) => [row.id, row]));
+  for (const pair of Object.values(project.alignmentRescue?.pairs ?? {})) {
+    const row = rowsById.get(pair.pairId);
+    if (!row) continue;
+    const standard = buildRefinedAlignment(row);
+    const fingerprint = alignmentEvidenceFingerprint(row);
+    sheet.addRow({
+      pairId: pair.pairId,
+      resultId: "standard",
+      method: "Standard alignment",
+      generatedAt: project.createdAt,
+      preferred: pair.preferredResultId === "standard",
+      recommended: false,
+      current: true,
+      parameters: `Project evidence fingerprint ${fingerprint}`,
+      warnings: standard.warnings.join(" ") || null,
+      oldAligned: standard.oldAligned,
+      newAligned: standard.newAligned,
+    });
+    for (const result of pair.results) {
+      sheet.addRow({
+        pairId: pair.pairId,
+        resultId: result.id,
+        method:
+          result.method === "sensitive-blast"
+            ? "Sensitive BLAST"
+            : "Peptide-anchored",
+        generatedAt: result.generatedAt,
+        preferred: pair.preferredResultId === result.id,
+        recommended: pair.recommendedResultId === result.id,
+        current: isAlignmentResultCurrent(row, result),
+        identity: result.statistics.identity,
+        oldCoverage: result.statistics.oldCoverage,
+        newCoverage: result.statistics.newCoverage,
+        alignedResidues: result.statistics.alignedResidues,
+        exactResidues: result.statistics.exactResidues,
+        gaps: result.statistics.gaps,
+        sharedPeptides: result.statistics.sharedPeptidesAligned,
+        engineVersion: result.engineVersion ?? null,
+        parameters: Object.entries(result.parameters)
+          .map(([key, value]) => `${key}=${value}`)
+          .join("; "),
+        warnings: result.warnings.join(" ") || null,
+        oldAligned: result.oldAligned,
+        newAligned: result.newAligned,
+      });
+    }
+  }
+  for (const key of ["identity", "oldCoverage", "newCoverage"])
+    sheet.getColumn(key).numFmt = "0.0";
+  for (const key of [
+    "alignedResidues",
+    "exactResidues",
+    "gaps",
+    "sharedPeptides",
+  ])
+    sheet.getColumn(key).numFmt = "#,##0";
 }
 
 function addSettings(workbook: ExcelJS.Workbook, project: ComparisonProject) {
@@ -1544,6 +1658,7 @@ export async function writeComparisonWorkbook(
   addAuditTrail(workbook, project);
   addPeptideEvidence(workbook, project);
   addBlastHsps(workbook, project);
+  addAlignmentResults(workbook, project);
   addSettings(workbook, project);
   finishReportWorkbook(workbook);
   await workbook.xlsx.writeFile(destination);

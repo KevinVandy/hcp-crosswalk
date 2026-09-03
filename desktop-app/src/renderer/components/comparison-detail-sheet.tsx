@@ -38,6 +38,7 @@ import type {
   ComparisonRow,
   ExclusionRequest,
   PairDisposition,
+  PairAlignmentRescue,
   PeptideEvidence,
   ProteinGroup,
   ReviewStatus,
@@ -226,6 +227,9 @@ export function ComparisonDetailSheet({
   onReconcile,
   onExportPairFasta,
   onExclude,
+  alignmentRescue,
+  onAlignmentRescue,
+  onPreferredAlignment,
 }: {
   row?: ComparisonRow;
   allRows?: ComparisonRow[];
@@ -240,6 +244,9 @@ export function ComparisonDetailSheet({
   ) => Promise<void>;
   onExportPairFasta?: (id: string) => void;
   onExclude?: (request: ExclusionRequest) => Promise<void>;
+  alignmentRescue?: PairAlignmentRescue;
+  onAlignmentRescue?: (pairId: string) => Promise<void>;
+  onPreferredAlignment?: (pairId: string, resultId: string) => Promise<void>;
 }) {
   const [draftNote, setDraftNote] = useState("");
   const [draftDisposition, setDraftDisposition] = useState<PairDisposition>(
@@ -656,7 +663,21 @@ export function ComparisonDetailSheet({
                       <TabsTrigger value="metadata">Metadata</TabsTrigger>
                     </TabsList>
                     <TabsContent value="alignment" className="pt-4">
-                      <SequenceAlignment row={row} />
+                      <SequenceAlignment
+                        row={row}
+                        rescue={alignmentRescue}
+                        onRunRescue={
+                          onAlignmentRescue
+                            ? () => onAlignmentRescue(row.id)
+                            : undefined
+                        }
+                        onSavePreferred={
+                          onPreferredAlignment
+                            ? (resultId) =>
+                                onPreferredAlignment(row.id, resultId)
+                            : undefined
+                        }
+                      />
                     </TabsContent>
                     <TabsContent value="peptides" className="pt-4">
                       <PeptideEvidenceTable

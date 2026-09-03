@@ -25,6 +25,10 @@ import {
   buildPeptidePairMetrics,
   deriveCounts,
 } from "@/lib/domain";
+import {
+  alignmentEvidenceFingerprint,
+  summarizeSavedAlignment,
+} from "@shared/alignment-rescue";
 
 beforeAll(() => {
   class ResizeObserverStub {
@@ -1144,6 +1148,47 @@ describe("dual-source comparison detail", () => {
     expect((fullAnnotation.children[0] as HTMLElement).style.width).toBe(
       "12.1px",
     );
+  });
+
+  it("runs pair-only alignment rescue and identifies the saved preferred result", async () => {
+    const result = {
+      id: "sensitive-saved",
+      method: "sensitive-blast" as const,
+      generatedAt: "2026-09-02T12:00:00.000Z",
+      algorithmVersion: "1.0" as const,
+      evidenceFingerprint: alignmentEvidenceFingerprint(row),
+      oldAligned: row.oldProtein!.sequence,
+      newAligned: row.newProtein!.sequence,
+      statistics: summarizeSavedAlignment(
+        row,
+        row.oldProtein!.sequence,
+        row.newProtein!.sequence,
+      ),
+      warnings: [],
+      parameters: { matrix: "BLOSUM45" },
+    };
+    const onRunRescue = vi.fn().mockResolvedValue(undefined);
+    render(
+      <SequenceAlignment
+        row={row}
+        rescue={{
+          pairId: row.id,
+          preferredResultId: result.id,
+          recommendedResultId: result.id,
+          results: [result],
+          history: [],
+        }}
+        onRunRescue={onRunRescue}
+        onSavePreferred={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Sensitive BLAST")).toBeTruthy();
+    expect(screen.getByText("Opens first")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Run alignment rescue" }),
+    );
+    await waitFor(() => expect(onRunRescue).toHaveBeenCalledOnce());
   });
 
   it("preserves blank annotation cells for alignment gaps", () => {

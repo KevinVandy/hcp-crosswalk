@@ -39,6 +39,18 @@ export type BlastSearchResult = {
   pairs: Map<string, BlastPairMatch>;
 };
 
+export const sensitiveBlastParameters = {
+  task: "blastp" as const,
+  matrix: "BLOSUM45" as const,
+  wordSize: 2,
+  gapOpen: 15,
+  gapExtend: 2,
+  seg: "yes" as const,
+  compositionBasedStatistics: 2,
+  eValue: 10,
+  useSmithWatermanTraceback: true,
+};
+
 function run(
   command: string,
   args: string[],
@@ -376,6 +388,78 @@ export async function findCandidateMatches(
         parameters: blastParameters,
       },
       pairs,
+    };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+export async function runSensitivePairAlignment(
+  oldProtein: ProteinGroup,
+  newProtein: ProteinGroup,
+): Promise<{ metrics: PairMetrics; engineVersion?: string }> {
+  const directory = await mkdtemp(join(tmpdir(), "hcp-crosswalk-rescue-"));
+  try {
+    const oldPath = join(directory, "old.fasta");
+    const newPath = join(directory, "new.fasta");
+    const outputPath = join(directory, "sensitive.tsv");
+    await Promise.all([
+      writeFile(oldPath, fasta([oldProtein], "q"), "utf8"),
+      writeFile(newPath, fasta([newProtein], "t"), "utf8"),
+    ]);
+    const { stdout } = await run(executable("blastp"), ["-version"]);
+    await run(executable("blastp"), [
+      "-query",
+      oldPath,
+      "-subject",
+      newPath,
+      "-task",
+      sensitiveBlastParameters.task,
+      "-matrix",
+      sensitiveBlastParameters.matrix,
+      "-word_size",
+      String(sensitiveBlastParameters.wordSize),
+      "-gapopen",
+      String(sensitiveBlastParameters.gapOpen),
+      "-gapextend",
+      String(sensitiveBlastParameters.gapExtend),
+      "-seg",
+      sensitiveBlastParameters.seg,
+      "-comp_based_stats",
+      String(sensitiveBlastParameters.compositionBasedStatistics),
+      "-evalue",
+      String(sensitiveBlastParameters.eValue),
+      "-use_sw_tback",
+      "-outfmt",
+      outfmt,
+      "-out",
+      outputPath,
+    ]);
+    const pair = parseBlastHsps(
+      await readFile(outputPath, "utf8"),
+      [oldProtein],
+      [newProtein],
+      "pairwise",
+    ).get(pairKey(oldProtein.id, newProtein.id));
+    const metrics = pair
+      ? aggregateHsps(
+          pair.hsps,
+          oldProtein.length,
+          newProtein.length,
+          "pairwise",
+        )
+      : undefined;
+    if (!metrics) {
+      throw new Error(
+        "Sensitive BLAST did not find an alignment for this protein pair.",
+      );
+    }
+    return {
+      metrics,
+      engineVersion: stdout
+        .split("\n")[0]
+        ?.replace(/^blastp:\s*/, "")
+        .trim(),
     };
   } finally {
     await rm(directory, { recursive: true, force: true });
