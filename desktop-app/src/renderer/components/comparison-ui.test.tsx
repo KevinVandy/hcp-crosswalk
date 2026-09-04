@@ -279,6 +279,95 @@ describe("comparison table grouping", () => {
     }
   }, 30_000);
 
+  it("keeps the current page when a saved review updates project data", async () => {
+    const rows = Array.from({ length: 30 }, (_, index) => {
+      const suffix = String(index).padStart(3, "0");
+      return comparison(
+        `review-page-${suffix}`,
+        protein("old", `OLD-REVIEW-${suffix}`, "ABCDE"),
+        protein("new", `NEW-REVIEW-${suffix}`, "ABCDE"),
+        "exact",
+        100,
+      );
+    });
+    const view = render(
+      <ComparisonTable project={project(rows)} onSelect={vi.fn()} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(screen.getByText("Page 2 of 2")).toBeTruthy());
+
+    view.rerender(
+      <ComparisonTable
+        project={project(
+          rows.map((row, index) =>
+            index === 25
+              ? {
+                  ...row,
+                  reviewStatus: "equivalent",
+                  reviewNote: "Saved from the inspection panel.",
+                }
+              : row,
+          ),
+        )}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("Page 2 of 2")).toBeTruthy());
+    expect(screen.getByText("OLD-REVIEW-025")).toBeTruthy();
+  });
+
+  it("numbers candidate pairs across pages and grouped rows", async () => {
+    const rows = Array.from({ length: 27 }, (_, index) => {
+      const suffix = String(index).padStart(3, "0");
+      return comparison(
+        `number-${suffix}`,
+        protein("old", `OLD-NUMBER-${suffix}`, "ABCDE"),
+        protein("new", `NEW-NUMBER-${suffix}`, "ABCDE"),
+        "exact",
+        100,
+      );
+    });
+    const view = render(
+      <ComparisonTable project={project(rows)} onSelect={vi.fn()} />,
+    );
+
+    expect(screen.getByLabelText("Comparison numbers 1")).toBeTruthy();
+    expect(screen.getByLabelText("Comparison numbers 25")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Comparison numbers 26")).toBeTruthy(),
+    );
+
+    const sharedOld = protein("old", "OLD-GROUPED", "ABCDE");
+    view.rerender(
+      <ComparisonTable
+        project={project(
+          [0, 1, 2].map((index) =>
+            comparison(
+              `grouped-number-${index}`,
+              sharedOld,
+              protein("new", `NEW-GROUPED-${index}`, "ABCDE"),
+              "exact",
+              100,
+            ),
+          ),
+        )}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Comparison numbers 1–3")).toBeTruthy(),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand comparison group" }),
+    );
+    expect(screen.getByLabelText("Comparison number 1")).toBeTruthy();
+    expect(screen.getByLabelText("Comparison number 3")).toBeTruthy();
+  });
+
   it("marks and reopens the last inspected comparison", () => {
     const oldProtein = protein("old", "OLD-LAST", "ABCDE");
     const newProtein = protein("new", "NEW-LAST", "ABCDE");
@@ -629,17 +718,19 @@ describe("comparison table grouping", () => {
     expect(actionsHeader?.className).not.toContain("backdrop-blur");
     expect(
       headerElements.filter((header) => header.dataset.pinned).length,
-    ).toBe(0);
+    ).toBe(1);
+    expect(screen.getByText("#").closest("th")?.dataset.pinned).toBe("start");
 
     const comparisonRow = screen.getByText("NEW-1").closest("tr");
     expect(comparisonRow).toBeTruthy();
     const cells = Array.from(comparisonRow!.querySelectorAll("td"));
-    expect(cells[5]?.textContent).toContain("2 shared");
-    expect(cells[6]?.textContent).toContain("100%");
-    expect(cells[7]?.dataset.pinned).toBeUndefined();
-    expect(cells[7]?.style.position).toBe("relative");
-    expect(cells[7]?.className).not.toContain("[0.97]");
-    expect(cells[6]?.className).not.toContain("backdrop-blur");
+    expect(cells[0]?.dataset.pinned).toBe("start");
+    expect(cells[6]?.textContent).toContain("2 shared");
+    expect(cells[7]?.textContent).toContain("100%");
+    expect(cells[8]?.dataset.pinned).toBeUndefined();
+    expect(cells[8]?.style.position).toBe("relative");
+    expect(cells[8]?.className).not.toContain("[0.97]");
+    expect(cells[7]?.className).not.toContain("backdrop-blur");
 
     expect(screen.queryByRole("button", { name: "Full Sequence" })).toBeNull();
     const expandAll = screen.getByRole("button", {
@@ -723,7 +814,7 @@ describe("comparison table grouping", () => {
       screen
         .getAllByRole("columnheader")
         .map((header) => header.textContent ?? "");
-    expect(headerLabels()).toHaveLength(8);
+    expect(headerLabels()).toHaveLength(9);
 
     fireEvent.click(screen.getByRole("button", { name: "Choose columns" }));
     const identityToggle = screen.getByRole("checkbox", { name: "Identity" });
@@ -739,13 +830,13 @@ describe("comparison table grouping", () => {
     expect(headerLabels().some((header) => header.includes("Identity"))).toBe(
       false,
     );
-    expect(headerLabels()).toHaveLength(7);
+    expect(headerLabels()).toHaveLength(8);
 
     fireEvent.click(identityToggle);
     expect(headerLabels().some((header) => header.includes("Identity"))).toBe(
       true,
     );
-    expect(headerLabels()).toHaveLength(8);
+    expect(headerLabels()).toHaveLength(9);
 
     fireEvent.click(candidateEvidenceToggle);
     fireEvent.click(coverageToggle);
@@ -755,7 +846,7 @@ describe("comparison table grouping", () => {
     expect(headerLabels().some((header) => header.includes("Coverage"))).toBe(
       true,
     );
-    expect(headerLabels()).toHaveLength(10);
+    expect(headerLabels()).toHaveLength(11);
 
     expect(
       screen

@@ -361,6 +361,17 @@ function reconciliationQueue(row: ComparisonRow): ReconciliationQueue {
 
 const columns = columnHelper.columns([
   columnHelper.display({
+    id: "pairNumber",
+    header: "#",
+    size: 64,
+    minSize: 64,
+    enableSorting: false,
+    enableGrouping: false,
+    enableColumnFilter: false,
+    enableGlobalFilter: false,
+    enableHiding: false,
+  }),
+  columnHelper.display({
     id: "reportSelection",
     header: "",
     size: 70,
@@ -528,6 +539,8 @@ const columns = columnHelper.columns([
 ]);
 
 const headerTooltips: Record<string, string> = {
+  pairNumber:
+    "The pair’s position after the current filters, grouping, and sorting are applied. Numbers continue across pages; a collapsed group shows the range occupied by all of its candidate pairs.",
   classification:
     "The app’s computed relationship call for this Old/New pair under the current evidence gates. The biological order is Exact, Likely equivalent, Related, Sequence-related only, then Potentially unique; changing sensitivity never changes BLAST HSPs.",
   decision:
@@ -659,6 +672,7 @@ function ReviewDecisionCell({
 }
 
 const columnVisibilityLabels: Record<string, string> = {
+  pairNumber: "Pair number",
   classification: "Assessment",
   decision: "Decision",
   oldProtein: "Old protein",
@@ -1455,6 +1469,14 @@ function countLeafRows(
   );
 }
 
+function orderedLeafRows(
+  rows: Row<typeof comparisonFeatures, ComparisonRow>[],
+): Row<typeof comparisonFeatures, ComparisonRow>[] {
+  return rows.flatMap((row) =>
+    row.getIsGrouped() ? orderedLeafRows(row.subRows) : [row],
+  );
+}
+
 function firstLeaf(
   row: Row<typeof comparisonFeatures, ComparisonRow>,
 ): Row<typeof comparisonFeatures, ComparisonRow> {
@@ -1569,6 +1591,7 @@ export function ComparisonTable({
     groupedColumnMode: false,
     paginateExpandedRows: false,
     autoResetExpanded: false,
+    autoResetPageIndex: false,
     initialState: {
       grouping: ["oldProtein"],
       columnFilters: [],
@@ -1579,7 +1602,7 @@ export function ComparisonTable({
         proteinOutcome: false,
         reviewNotes: false,
       },
-      columnPinning: { start: [], end: [] },
+      columnPinning: { start: ["pairNumber"], end: [] },
       expanded: {},
       sorting: [
         { id: "classification", desc: false },
@@ -1590,6 +1613,30 @@ export function ComparisonTable({
     getRowId: (row) => row.id,
     enableRowSelection: (row) => !row.getIsGrouped(),
   });
+
+  const pageResetKey = JSON.stringify([
+    table.state.globalFilter,
+    table.state.columnFilters,
+    table.state.grouping,
+    table.state.sorting,
+    table.state.pagination.pageSize,
+  ]);
+
+  useEffect(() => {
+    table.firstPage();
+    // Reset only for intentional view changes, not when a saved review updates project data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageResetKey]);
+
+  const pageCount = table.getPageCount();
+  const pageIndex = table.state.pagination.pageIndex;
+
+  useEffect(() => {
+    if (pageIndex < pageCount) return;
+    table.setPageIndex(Math.max(0, pageCount - 1));
+    // Keep a valid final page if an update reduces the number of displayed groups.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageCount, pageIndex]);
 
   useEffect(() => {
     if (!filterNeedsReconciliationRequest) return;
@@ -1615,6 +1662,12 @@ export function ComparisonTable({
   };
 
   const filteredComparisonCount = table.getFilteredRowModel().rows.length;
+  const pairOrdinalById = new Map(
+    orderedLeafRows(table.getSortedRowModel().rows).map((row, index) => [
+      row.original.id,
+      index + 1,
+    ]),
+  );
   const groupedTopLevelCount = table.state.grouping.length
     ? table.getGroupedRowModel().rows.length
     : filteredComparisonCount;
@@ -1970,6 +2023,17 @@ export function ComparisonTable({
                 tableRow
                   .getLeafRows()
                   .some((row) => row.original.id === lastInspectedId);
+              const rowOrdinals = orderedLeafRows([tableRow])
+                .map((row) => pairOrdinalById.get(row.original.id))
+                .filter((value): value is number => value != null);
+              const firstOrdinal = rowOrdinals[0];
+              const lastOrdinal = rowOrdinals[rowOrdinals.length - 1];
+              const pairNumberLabel =
+                firstOrdinal == null
+                  ? ""
+                  : grouped && lastOrdinal !== firstOrdinal
+                    ? `${firstOrdinal.toLocaleString()}–${lastOrdinal?.toLocaleString()}`
+                    : firstOrdinal.toLocaleString();
               return (
                 <TableRow
                   key={tableRow.id}
@@ -1994,6 +2058,32 @@ export function ComparisonTable({
                     onSelect(comparison);
                   }}
                 >
+                  {visibleCells.pairNumber && (
+                    <TableCell
+                      aria-label={
+                        grouped
+                          ? `Comparison numbers ${pairNumberLabel}`
+                          : `Comparison number ${pairNumberLabel}`
+                      }
+                      data-pinned={
+                        visibleCells.pairNumber.column.getIsPinned() ||
+                        undefined
+                      }
+                      style={pinnedColumnStyles(
+                        visibleCells.pairNumber.column,
+                        10,
+                      )}
+                      className={cn(
+                        "text-right font-mono text-xs font-semibold tabular-nums text-foreground/75",
+                        pinnedColumnClasses(
+                          visibleCells.pairNumber.column,
+                          pinnedSurface,
+                        ),
+                      )}
+                    >
+                      {pairNumberLabel}
+                    </TableCell>
+                  )}
                   {visibleCells.reportSelection && (
                     <TableCell
                       className={pinnedColumnClasses(
