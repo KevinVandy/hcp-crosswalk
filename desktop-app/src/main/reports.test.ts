@@ -25,6 +25,7 @@ import {
   alignmentEvidenceFingerprint,
   summarizeSavedAlignment,
 } from "../shared/alignment-rescue";
+import { applyReconciliationDecision } from "../shared/reconciliation";
 
 const directories: string[] = [];
 
@@ -35,6 +36,12 @@ afterEach(async () => {
       .map((directory) => rm(directory, { recursive: true, force: true })),
   );
 });
+
+function expectedLocalTimestamp(timestamp: string) {
+  const date = new Date(timestamp);
+  const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+}
 
 function peptide(
   sequence: string,
@@ -160,7 +167,26 @@ describe("complete Excel report", () => {
     const destination =
       process.env.HCP_REPORT_SAMPLE_PATH || join(directory, "report.xlsx");
     await mkdir(join(destination, ".."), { recursive: true });
-    const reportedProject = project();
+    let reportedProject = applyReconciliationDecision(
+      project(),
+      "accepted",
+      "accepted-equivalent",
+      "Initial note",
+      {
+        eventId: "review-event-1",
+        timestamp: "2026-09-04T02:12:42.625Z",
+      },
+    );
+    reportedProject = applyReconciliationDecision(
+      reportedProject,
+      "accepted",
+      "accepted-equivalent",
+      "Revised note",
+      {
+        eventId: "review-event-2",
+        timestamp: "2026-09-04T02:12:50.798Z",
+      },
+    );
     const accepted = reportedProject.rows[0]!;
     const fingerprint = alignmentEvidenceFingerprint(accepted);
     const savedAlignment = {
@@ -266,7 +292,7 @@ describe("complete Excel report", () => {
     expect(mappings.rowCount).toBe(2);
     expect(mappings.getCell("C2").value).toBe("OLD-1");
     expect(mappings.getCell("F2").value).toBe("NEW-1");
-    expect(mappings.getCell("H2").value).toBe("Exact by definition");
+    expect(mappings.getCell("H2").value).toBe("Analyst confirmed");
 
     const warnings = workbook.getWorksheet("Reconciliation Warnings")!;
     expect(warnings.rowCount).toBe(2);
@@ -276,7 +302,44 @@ describe("complete Excel report", () => {
     expect(alignments.rowCount).toBe(3);
     expect(alignments.getCell("C3").value).toBe("Sensitive BLAST");
     expect(alignments.getCell("E3").value).toBe(true);
-    expect(workbook.getWorksheet("Audit Trail")!.rowCount).toBeGreaterThan(1);
+    const audit = workbook.getWorksheet("Audit Trail")!;
+    expect(audit.getRow(1).values).toEqual([
+      undefined,
+      "Event type",
+      "Event ID",
+      "Revision",
+      "Event status",
+      "Local timestamp",
+      "Time zone",
+      "Timestamp (UTC)",
+      "Comparison ID",
+      "Old accessions",
+      "New accessions",
+      "Previous",
+      "Next",
+      "Origin",
+      "Warning code",
+      "Event note",
+      "Current review note",
+    ]);
+    expect(audit.getCell("A2").value).toBe("Reconciliation decision");
+    expect(audit.getCell("C2").value).toBe(1);
+    expect(audit.getCell("D2").value).toBe("Superseded");
+    expect(audit.getCell("E2").value).toBe(
+      expectedLocalTimestamp("2026-09-04T02:12:42.625Z"),
+    );
+    expect(audit.getCell("F2").value).toBe(
+      Intl.DateTimeFormat().resolvedOptions().timeZone || "System local time",
+    );
+    expect(audit.getCell("G2").value).toBe("2026-09-04T02:12:42.625Z");
+    expect(audit.getCell("O2").value).toBe("Initial note");
+    expect(audit.getCell("P2").value).toBe("Revised note");
+    expect(audit.getCell("A3").value).toBe("Review note revised");
+    expect(audit.getCell("C3").value).toBe(2);
+    expect(audit.getCell("D3").value).toBe("Current");
+    expect(audit.getCell("O3").value).toBe("Revised note");
+    expect(audit.getCell("P3").value).toBe("Revised note");
+    expect(audit.getCell("D4").value).toBe("Recorded");
   });
 
   it("reports ProteinPilot normalization, review decisions, and retained standards", async () => {

@@ -203,7 +203,7 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     ],
     [
       "Audit Trail",
-      "Timestamped analyst decisions and warning acknowledgements.",
+      "Immutable analyst-event history with revisions, current-note context, local display time, time zone, and canonical UTC timestamps.",
     ],
     [
       "Pair Peptide Evidence",
@@ -941,12 +941,29 @@ function addFinalProteinOutcomes(
     sheet.getColumn(key).numFmt = "0.000E+00";
 }
 
+function auditTimeZone() {
+  return (
+    Intl.DateTimeFormat().resolvedOptions().timeZone || "System local time"
+  );
+}
+
+function localAuditTimestamp(timestamp: string) {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+  const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+}
+
 function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
   const sheet = workbook.addWorksheet("Audit Trail");
   configureSheet(sheet, [
     { header: "Event type", key: "eventType", width: 28 },
     { header: "Event ID", key: "eventId", width: 42 },
-    { header: "Timestamp", key: "timestamp", width: 26 },
+    { header: "Revision", key: "revision", width: 12 },
+    { header: "Event status", key: "eventStatus", width: 16 },
+    { header: "Local timestamp", key: "localTimestamp", width: 27 },
+    { header: "Time zone", key: "timeZone", width: 24 },
+    { header: "Timestamp (UTC)", key: "utcTimestamp", width: 27 },
     { header: "Comparison ID", key: "pairId", width: 42 },
     { header: "Old accessions", key: "oldAccessions", width: 32 },
     { header: "New accessions", key: "newAccessions", width: 32 },
@@ -954,14 +971,28 @@ function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     { header: "Next", key: "next", width: 38 },
     { header: "Origin", key: "origin", width: 18 },
     { header: "Warning code", key: "warningCode", width: 36 },
-    { header: "Audit note", key: "note", width: 70 },
+    { header: "Event note", key: "note", width: 70 },
+    { header: "Current review note", key: "currentReviewNote", width: 70 },
   ]);
+  const timeZone = auditTimeZone();
   for (const row of project.rows) {
-    for (const event of row.reconciliation?.history ?? []) {
+    const history = row.reconciliation?.history ?? [];
+    for (const [index, event] of history.entries()) {
+      const previousEvent = history[index - 1];
+      const noteRevised =
+        previousEvent != null &&
+        event.previous === event.next &&
+        event.note !== previousEvent.note;
       sheet.addRow({
-        eventType: "Reconciliation decision",
+        eventType: noteRevised
+          ? "Review note revised"
+          : "Reconciliation decision",
         eventId: event.id,
-        timestamp: event.timestamp,
+        revision: index + 1,
+        eventStatus: index === history.length - 1 ? "Current" : "Superseded",
+        localTimestamp: localAuditTimestamp(event.timestamp),
+        timeZone,
+        utcTimestamp: event.timestamp,
         pairId: row.id,
         oldAccessions: row.oldProtein?.accessions.join("; ") ?? null,
         newAccessions: row.newProtein?.accessions.join("; ") ?? null,
@@ -969,6 +1000,7 @@ function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
         next: pairDispositionLabels[event.next],
         origin: event.origin,
         note: event.note,
+        currentReviewNote: row.reviewNote || null,
       });
     }
   }
@@ -978,7 +1010,11 @@ function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     sheet.addRow({
       eventType: "Warning acknowledgement",
       eventId: acknowledgement.id,
-      timestamp: acknowledgement.timestamp,
+      revision: 1,
+      eventStatus: "Current",
+      localTimestamp: localAuditTimestamp(acknowledgement.timestamp),
+      timeZone,
+      utcTimestamp: acknowledgement.timestamp,
       pairId: acknowledgement.pairId,
       oldAccessions: row?.oldProtein?.accessions.join("; ") ?? null,
       newAccessions: row?.newProtein?.accessions.join("; ") ?? null,
@@ -987,18 +1023,23 @@ function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       origin: "analyst",
       warningCode: acknowledgement.code,
       note: acknowledgement.note,
+      currentReviewNote: row?.reviewNote || null,
     });
   }
   for (const pair of Object.values(project.alignmentRescue?.pairs ?? {})) {
     const row = rowsById.get(pair.pairId);
-    for (const event of pair.history) {
+    for (const [index, event] of pair.history.entries()) {
       sheet.addRow({
         eventType:
           event.type === "rescue-run"
             ? "Alignment rescue run"
             : "Preferred alignment changed",
         eventId: event.id,
-        timestamp: event.timestamp,
+        revision: index + 1,
+        eventStatus: "Recorded",
+        localTimestamp: localAuditTimestamp(event.timestamp),
+        timeZone,
+        utcTimestamp: event.timestamp,
         pairId: pair.pairId,
         oldAccessions: row?.oldProtein?.accessions.join("; ") ?? null,
         newAccessions: row?.newProtein?.accessions.join("; ") ?? null,
@@ -1006,9 +1047,11 @@ function addAuditTrail(workbook: ExcelJS.Workbook, project: ComparisonProject) {
         next: event.nextPreferredId ?? event.resultIds.join("; "),
         origin: "analyst",
         note: event.note,
+        currentReviewNote: row?.reviewNote || null,
       });
     }
   }
+  sheet.getColumn("revision").numFmt = "#,##0";
 }
 
 function addReconciliationWarnings(
