@@ -467,12 +467,14 @@ export function ProteinDashboard({
         );
       }
       toast.success("Reconciliation decision saved");
+      return true;
     } catch (caught) {
       toast.error(
         caught instanceof Error
           ? caught.message
           : "Decision could not be saved",
       );
+      return false;
     }
   };
   const review = (id: string, status: ReviewStatus, note: string) => {

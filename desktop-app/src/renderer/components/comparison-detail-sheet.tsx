@@ -241,7 +241,7 @@ export function ComparisonDetailSheet({
     id: string,
     disposition: PairDisposition,
     note: string,
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   onExportPairFasta?: (id: string) => void;
   onExclude?: (request: ExclusionRequest) => Promise<void>;
   alignmentRescue?: PairAlignmentRescue;
@@ -252,7 +252,7 @@ export function ComparisonDetailSheet({
   const [draftDisposition, setDraftDisposition] = useState<PairDisposition>(
     "needs-reconciliation",
   );
-  const [saving, setSaving] = useState(false);
+  const [savingAction, setSavingAction] = useState<"save" | "save-close">();
   const [exclusionTarget, setExclusionTarget] =
     useState<ExclusionDialogTarget>();
 
@@ -267,7 +267,7 @@ export function ComparisonDetailSheet({
             ? "rejected-distinct"
             : "needs-reconciliation"),
     );
-    setSaving(false);
+    setSavingAction(undefined);
   }, [
     row?.id,
     row?.reconciliation?.current,
@@ -320,6 +320,31 @@ export function ComparisonDetailSheet({
       : "";
   const blastCommand =
     "blastp -query old.fa -subject new.fa -task blastp -matrix BLOSUM62 -word_size 3 -gapopen 11 -gapextend 1 -seg yes -comp_based_stats 2 -evalue 10 -outfmt '6 qseqid sseqid qlen slen pident ppos length nident positive mismatch gaps gapopen qstart qend sstart send evalue bitscore qseq sseq'";
+
+  const saveReview = async (closeAfterSave: boolean) => {
+    if (!row || savingAction) return;
+    setSavingAction(closeAfterSave ? "save-close" : "save");
+    try {
+      let saved = true;
+      if (onReconcile) {
+        saved =
+          (await onReconcile(row.id, draftDisposition, draftNote)) !== false;
+      } else {
+        const status: ReviewStatus =
+          draftDisposition === "accepted-equivalent"
+            ? row.exact
+              ? "exact-match"
+              : "equivalent"
+            : draftDisposition === "needs-reconciliation"
+              ? "needs-review"
+              : "unique";
+        onReview(row.id, status, draftNote);
+      }
+      if (saved && closeAfterSave) onClose();
+    } finally {
+      setSavingAction(undefined);
+    }
+  };
 
   return (
     <>
@@ -811,37 +836,27 @@ export function ComparisonDetailSheet({
                       placeholder="Add rationale, follow-up, or risk-assessment notes…"
                       rows={4}
                     />
-                    <Button
-                      className="mt-3"
-                      disabled={saving}
-                      onClick={async () => {
-                        setSaving(true);
-                        try {
-                          if (onReconcile) {
-                            await onReconcile(
-                              row.id,
-                              draftDisposition,
-                              draftNote,
-                            );
-                          } else {
-                            const status: ReviewStatus =
-                              draftDisposition === "accepted-equivalent"
-                                ? row.exact
-                                  ? "exact-match"
-                                  : "equivalent"
-                                : draftDisposition === "needs-reconciliation"
-                                  ? "needs-review"
-                                  : "unique";
-                            onReview(row.id, status, draftNote);
-                          }
-                        } finally {
-                          setSaving(false);
-                        }
-                      }}
-                    >
-                      {saving && <LoaderCircle className="animate-spin" />}
-                      Save review
-                    </Button>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        disabled={Boolean(savingAction)}
+                        onClick={() => void saveReview(false)}
+                      >
+                        {savingAction === "save" && (
+                          <LoaderCircle className="animate-spin" />
+                        )}
+                        Save review
+                      </Button>
+                      <Button
+                        disabled={Boolean(savingAction)}
+                        onClick={() => void saveReview(true)}
+                      >
+                        {savingAction === "save-close" && (
+                          <LoaderCircle className="animate-spin" />
+                        )}
+                        Save review and close
+                      </Button>
+                    </div>
                     {row.reconciliation?.history.length ? (
                       <div className="mt-5 rounded-xl border bg-muted/20 p-4">
                         <p className="text-sm font-semibold">Audit history</p>

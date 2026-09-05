@@ -40,6 +40,7 @@ beforeAll(() => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLElement.prototype.setPointerCapture = vi.fn();
   HTMLElement.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.getAnimations = vi.fn(() => []);
 });
 
 afterEach(() => cleanup());
@@ -1152,6 +1153,57 @@ describe("dual-source comparison detail", () => {
     expect(screen.getByText("New coverage")).toBeTruthy();
     expect(screen.getByText("Shared detected peptides")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Equivalent" })).toBeTruthy();
+  });
+
+  it("saves a review and closes only after the save succeeds", async () => {
+    const onClose = vi.fn();
+    const onReconcile = vi.fn().mockResolvedValue(true);
+    render(
+      <ComparisonDetailSheet
+        row={row}
+        onClose={onClose}
+        onReview={vi.fn()}
+        onReconcile={onReconcile}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/Add rationale/), {
+      target: { value: "Reviewed before returning to the table." },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save review and close" }),
+    );
+
+    await waitFor(() => expect(onReconcile).toHaveBeenCalledTimes(1));
+    expect(onReconcile).toHaveBeenCalledWith(
+      row.id,
+      "needs-reconciliation",
+      "Reviewed before returning to the table.",
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps the inspection screen open when save and close fails", async () => {
+    const onClose = vi.fn();
+    const onReconcile = vi.fn().mockResolvedValue(false);
+    render(
+      <ComparisonDetailSheet
+        row={row}
+        onClose={onClose}
+        onReview={vi.fn()}
+        onReconcile={onReconcile}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save review and close" }),
+    );
+
+    await waitFor(() => expect(onReconcile).toHaveBeenCalledTimes(1));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Save review and close" }),
+    ).toBeTruthy();
   });
 
   it("shows stronger alternate candidates independent of table filters", () => {
