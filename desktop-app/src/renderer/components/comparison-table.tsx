@@ -1532,6 +1532,7 @@ export function ComparisonTable({
   onExport,
   exporting = false,
   filterNeedsReconciliationRequest = 0,
+  focusProteinRequest,
 }: {
   project: ComparisonProject;
   onSelect: (row: ComparisonRow) => void;
@@ -1546,6 +1547,7 @@ export function ComparisonTable({
   ) => void;
   exporting?: boolean;
   filterNeedsReconciliationRequest?: number;
+  focusProteinRequest?: { token: number; query: string };
 }) {
   const [sequenceRow, setSequenceRow] = useState<ComparisonRow>();
   const [exportFormat, setExportFormat] = useState<TableExportFormat>("xlsx");
@@ -1594,7 +1596,12 @@ export function ComparisonTable({
     autoResetPageIndex: false,
     initialState: {
       grouping: ["oldProtein"],
-      columnFilters: [],
+      columnFilters: [
+        {
+          id: "peptideMatch",
+          value: { operator: "greater-than", value: 0 },
+        },
+      ],
       columnVisibility: {
         candidateEvidence: false,
         coverage: false,
@@ -1645,6 +1652,15 @@ export function ComparisonTable({
     // This is an explicit request token; table state changes must not retrigger it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterNeedsReconciliationRequest]);
+
+  useEffect(() => {
+    if (!focusProteinRequest?.token) return;
+    table.resetColumnFilters(true);
+    table.setGlobalFilter(focusProteinRequest.query);
+    table.firstPage();
+    // This is an explicit request token; table state changes must not retrigger it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusProteinRequest?.token]);
 
   const exportScope = () => {
     const projectIds = new Set(project.rows.map((row) => row.id));

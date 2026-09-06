@@ -8,6 +8,7 @@ import {
   FlaskConical,
   HardDrive,
   LoaderCircle,
+  ListChecks,
   Settings2,
 } from "lucide-react";
 import {
@@ -25,6 +26,7 @@ import { DisplaySettings } from "@/components/display-settings";
 import { ExclusionPanel } from "@/components/exclusion-panel";
 import { HelpLabel } from "@/components/help-tooltip";
 import { ModeToggle } from "@/components/mode-toggle";
+import { UniqueProteinsDialog } from "@/components/unique-proteins-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -326,6 +328,7 @@ export function ProteinDashboard({
   const [selectedId, setSelectedId] = useState<string>();
   const [lastInspectedId, setLastInspectedId] = useState<string>();
   const [showWarnings, setShowWarnings] = useState(false);
+  const [showUniqueProteins, setShowUniqueProteins] = useState(false);
   const [acknowledgingWarningId, setAcknowledgingWarningId] =
     useState<string>();
   const [warningNote, setWarningNote] = useState("");
@@ -333,6 +336,10 @@ export function ProteinDashboard({
     needsReconciliationFilterRequest,
     setNeedsReconciliationFilterRequest,
   ] = useState(0);
+  const [focusProteinRequest, setFocusProteinRequest] = useState<{
+    token: number;
+    query: string;
+  }>();
   const comparisonTableRef = useRef<HTMLDivElement>(null);
   const activeRows = activeComparisonRows(project);
   const selected = activeRows.find((row) => row.id === selectedId);
@@ -674,27 +681,58 @@ export function ProteinDashboard({
               {affectedPairCount === 1 ? "" : "s"}
             </p>
           </div>
-          {needsReconciliationProteins.length ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              className="shrink-0"
-              onClick={() => {
-                setNeedsReconciliationFilterRequest((request) => request + 1);
-                comparisonTableRef.current?.scrollIntoView({
-                  behavior: "smooth",
-                  block: "start",
-                });
-              }}
+              variant="outline"
+              className="shrink-0 bg-background"
+              onClick={() => setShowUniqueProteins(true)}
             >
-              Show affected proteins and pairs
+              <ListChecks /> View current unique proteins
             </Button>
-          ) : (
-            <Badge className="shrink-0 bg-emerald-700 text-white">
-              <Check /> Reconciliation complete
-            </Badge>
-          )}
+            {needsReconciliationProteins.length ? (
+              <Button
+                type="button"
+                className="shrink-0"
+                onClick={() => {
+                  setNeedsReconciliationFilterRequest((request) => request + 1);
+                  comparisonTableRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  });
+                }}
+              >
+                Show affected proteins and pairs
+              </Button>
+            ) : (
+              <Badge className="shrink-0 bg-emerald-700 text-white">
+                <Check /> Reconciliation complete
+              </Badge>
+            )}
+          </div>
         </CardContent>
       </Card>
+
+      <UniqueProteinsDialog
+        open={showUniqueProteins}
+        onOpenChange={setShowUniqueProteins}
+        project={project}
+        reconciliation={reconciliation}
+        effectiveProteins={{
+          old: effective.oldDatabase.proteins,
+          new: effective.newDatabase.proteins,
+        }}
+        onShowCandidatePairs={(query) => {
+          setFocusProteinRequest((request) => ({
+            token: (request?.token ?? 0) + 1,
+            query,
+          }));
+          comparisonTableRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+        }}
+      />
 
       {reconciliation.warnings.length > 0 ? (
         <Alert className="mt-4 border-amber-300/60 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
@@ -1053,6 +1091,7 @@ export function ProteinDashboard({
             onExport={legacyReadOnly ? undefined : onExportTable}
             exporting={exporting}
             filterNeedsReconciliationRequest={needsReconciliationFilterRequest}
+            focusProteinRequest={focusProteinRequest}
           />
         </div>
         {legacyReadOnly ? (

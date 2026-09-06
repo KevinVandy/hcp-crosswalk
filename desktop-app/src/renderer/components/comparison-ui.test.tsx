@@ -403,7 +403,7 @@ describe("comparison table grouping", () => {
     expect(screen.getByText("Last inspected")).toBeTruthy();
   });
 
-  it("shows zero-, one-, and two-shared comparisons by default", () => {
+  it("starts with the routine LC-MS view and can restore zero-shared pairs", () => {
     const oldProtein = protein("old", "OLD-1", "ABCDE");
     const rows = [0, 1, 2].map((sharedDetectedCount) => {
       const row = comparison(
@@ -428,20 +428,29 @@ describe("comparison table grouping", () => {
       screen.getByText(
         (_content, element) =>
           element?.getAttribute("data-slot") === "card-description" &&
-          element.textContent?.includes("· 3 comparison rows") === true,
+          element.textContent?.includes("· 2 comparison rows") === true,
       ),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Filter by shared detected peptide count",
       }).textContent,
-    ).toContain("Shared peptides");
+    ).toContain("Shared peptides > 0");
     expect(screen.queryByText("Shared detected peptide count")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Filter by Pair review queue" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Filter by Protein outcome" }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.getAttribute("data-slot") === "card-description" &&
+          element.textContent?.includes("· 3 comparison rows") === true,
+      ),
     ).toBeTruthy();
 
     fireEvent.click(
@@ -1087,6 +1096,73 @@ describe("dashboard summaries", () => {
           .textContent,
       ).toContain("1"),
     );
+  });
+
+  it("monitors current unique protein groups and reveals their candidate pairs", async () => {
+    const oldProtein = protein("old", "OLD-UNIQUE", "ABCDE", [
+      peptide("ABC", 1, 100),
+    ]);
+    oldProtein.accessions = ["OLD-UNIQUE", "OLD-GROUP-MEMBER"];
+    oldProtein.sourceGrouping = {
+      origin: "search-engine",
+      sourceFormat: "proteinpilot",
+      representativeAccession: "OLD-UNIQUE",
+    };
+    const uniquePair = comparison(
+      "unique-monitor-pair",
+      oldProtein,
+      protein("new", "NEW-UNIQUE", "ABXDE"),
+      "related",
+      0,
+    );
+    uniquePair.peptideMetrics = {
+      ...uniquePair.peptideMetrics,
+      sharedDetectedCount: 0,
+      sharedSequences: [],
+    };
+
+    render(
+      <ProteinDashboard
+        project={project([uniquePair])}
+        onProjectChange={vi.fn()}
+        onExportJson={vi.fn()}
+        onNewProject={vi.fn()}
+        exporting={false}
+        saveState="saved"
+        desktopShell
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "View current unique proteins" }),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "View current unique proteins" }),
+    );
+    expect(screen.getByText("Current unique protein groups")).toBeTruthy();
+    expect(screen.getByText("OLD-UNIQUE; OLD-GROUP-MEMBER")).toBeTruthy();
+    expect(
+      screen.getByText("All 1 candidate pair has 0 shared detected peptides"),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 pair" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Current unique protein groups")).toBeNull(),
+    );
+    expect(
+      (
+        screen.getByRole("textbox", {
+          name: "Search protein comparisons",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("OLD-UNIQUE");
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.getAttribute("data-slot") === "card-description" &&
+          element.textContent?.includes("· 1 comparison rows") === true,
+      ),
+    ).toBeTruthy();
   });
 
   it("opens warning pairs and records an evidence-warning acknowledgement", () => {
