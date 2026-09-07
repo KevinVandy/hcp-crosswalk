@@ -5,7 +5,10 @@ import { join } from "node:path";
 import ExcelJS from "exceljs";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { writeComparisonWorkbook } from "./reports";
+import {
+  buildUniqueAbundanceSnapshot,
+  writeComparisonWorkbook,
+} from "./reports";
 import {
   balancedSettings,
   blastParameters,
@@ -25,7 +28,10 @@ import {
   alignmentEvidenceFingerprint,
   summarizeSavedAlignment,
 } from "../shared/alignment-rescue";
-import { applyReconciliationDecision } from "../shared/reconciliation";
+import {
+  applyReconciliationDecision,
+  initializeProjectReconciliation,
+} from "../shared/reconciliation";
 
 const directories: string[] = [];
 
@@ -241,6 +247,8 @@ describe("complete Excel report", () => {
       "Exclusion Audit Log",
       "Reconciled Summary",
       "Reconciled Proteins",
+      "Old Unique Abundance",
+      "New Unique Abundance",
       "Equivalence Mappings",
       "Candidate Pair Details",
       "Equivalence Components",
@@ -287,6 +295,21 @@ describe("complete Excel report", () => {
     ]);
     expect(reconciled.getCell("B13").formula).toBe("SUM(B3:B5)-B2");
     expect(reconciled.getCell("B13").result).toBe(0);
+
+    const oldUniqueAbundance = workbook.getWorksheet("Old Unique Abundance")!;
+    expect(oldUniqueAbundance.getCell("B5").value).toBe(2);
+    expect(oldUniqueAbundance.getCell("D5").value).toBe(1);
+    expect(oldUniqueAbundance.getCell("A8").value).toBe(2);
+    expect(oldUniqueAbundance.getCell("B8").value).toBe("2 of 2");
+    expect(oldUniqueAbundance.getCell("C8").value).toBe(0);
+    expect(oldUniqueAbundance.getCell("D8").value).toBe("0% to <10%");
+    expect(oldUniqueAbundance.getCell("G8").value).toBe("OLD-2");
+    expect(oldUniqueAbundance.getCell("P13").value).toBe(1);
+
+    const newUniqueAbundance = workbook.getWorksheet("New Unique Abundance")!;
+    expect(newUniqueAbundance.getCell("B5").value).toBe(2);
+    expect(newUniqueAbundance.getCell("D5").value).toBe(1);
+    expect(newUniqueAbundance.getCell("G8").value).toBe("NEW-2");
 
     const mappings = workbook.getWorksheet("Equivalence Mappings")!;
     expect(mappings.rowCount).toBe(2);
@@ -469,5 +492,60 @@ describe("complete Excel report", () => {
     const audit = workbook.getWorksheet("Exclusion Audit Log")!;
     expect(audit.getCell("B2").value).toBe("Excluded");
     expect(audit.getCell("I2").value).toBe("Search-engine reverse decoy.");
+    expect(
+      workbook.getWorksheet("New Unique Abundance")!.getCell("B5").value,
+    ).toBe(1);
+  });
+});
+
+describe("unique protein Top3 ranking", () => {
+  it("keeps source protein groups intact and uses every included group as the denominator", () => {
+    const base = project();
+    const grouped = protein("old", "GROUP-1", "ABCDEFGHI", [
+      peptide("ABC", 100),
+    ]);
+    grouped.accessions = ["GROUP-1", "GROUP-1-ALT"];
+    grouped.sourceGrouping = {
+      origin: "search-engine",
+      sourceFormat: "proteinpilot",
+      representativeAccession: "GROUP-1",
+    };
+    const second = protein("old", "GROUP-2", "JKLMNOPQR", [peptide("JKL", 90)]);
+    const tied = protein("old", "GROUP-3", "STUVWXYZ", [peptide("STU", 90)]);
+    const fourth = protein("old", "GROUP-4", "ABCDEFGHIJ", [
+      peptide("DEF", 80),
+    ]);
+    base.oldDatabase = database("old", [grouped, second, tied, fourth]);
+    base.newDatabase = database("new", []);
+    base.rows = [
+      row("group-1", grouped, undefined),
+      row("group-2", second, undefined),
+      row("group-3", tied, undefined),
+      row("group-4", fourth, undefined),
+    ];
+    base.counts = deriveCounts(base.rows, base.oldDatabase, base.newDatabase);
+    const reconciled = initializeProjectReconciliation(base);
+
+    const snapshot = buildUniqueAbundanceSnapshot(
+      reconciled,
+      reconciled.oldDatabase,
+      "old",
+    );
+
+    expect(snapshot.populationSize).toBe(4);
+    expect(snapshot.uniqueProteinCount).toBe(4);
+    expect(snapshot.rows).toHaveLength(4);
+    expect(snapshot.rows[0]?.protein.accessions).toEqual([
+      "GROUP-1",
+      "GROUP-1-ALT",
+    ]);
+    expect(snapshot.rows.map(({ rank }) => rank)).toEqual([1, 2, 2, 4]);
+    expect(snapshot.rows.map(({ percentile }) => percentile)).toEqual([
+      1,
+      2 / 3,
+      2 / 3,
+      0,
+    ]);
+    expect(snapshot.bins.reduce((sum, bin) => sum + bin.count, 0)).toBe(4);
   });
 });

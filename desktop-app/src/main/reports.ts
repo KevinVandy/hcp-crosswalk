@@ -6,7 +6,13 @@ import {
 import { buildRefinedAlignment } from "../shared/refined-alignment";
 
 import { normalizeReviewStatus, reviewStatusLabels } from "../shared/domain";
-import type { AnyComparisonProject, ComparisonProject } from "../shared/domain";
+import type {
+  AnyComparisonProject,
+  ComparisonProject,
+  DatabaseSide,
+  ParsedDatabase,
+  ProteinGroup,
+} from "../shared/domain";
 import type { LegacyComparisonProject } from "../shared/domain-v1";
 import {
   initializeProjectReconciliation,
@@ -85,6 +91,88 @@ function top3Sum(
       .slice(0, 3)
       .reduce((sum, peptide) => sum + peptide.totalArea, 0)
   );
+}
+
+export type UniqueAbundanceRow = {
+  protein: ProteinGroup;
+  rank: number;
+  populationSize: number;
+  percentile: number;
+  percentileBin: string;
+  top3: number;
+};
+
+export type UniqueAbundanceSnapshot = {
+  populationSize: number;
+  uniqueProteinCount: number;
+  rows: UniqueAbundanceRow[];
+  bins: Array<{ label: string; count: number; fraction: number }>;
+};
+
+const percentileBinLabels = Array.from({ length: 10 }, (_, index) =>
+  index === 9 ? "90% to 100%" : `${index * 10}% to <${(index + 1) * 10}%`,
+);
+
+export function buildUniqueAbundanceSnapshot(
+  project: ComparisonProject,
+  database: ParsedDatabase,
+  side: DatabaseSide,
+): UniqueAbundanceSnapshot {
+  const ranked = [...database.proteins]
+    .map((protein) => ({ protein, top3: top3Sum(protein) }))
+    .sort(
+      (left, right) =>
+        right.top3 - left.top3 ||
+        (
+          left.protein.sourceGrouping?.representativeAccession ??
+          left.protein.accessions[0] ??
+          left.protein.id
+        ).localeCompare(
+          right.protein.sourceGrouping?.representativeAccession ??
+            right.protein.accessions[0] ??
+            right.protein.id,
+        ),
+    );
+  const populationSize = ranked.length;
+  const uniqueIds = new Set(
+    (project.reconciliation?.proteins ?? [])
+      .filter(
+        (protein) => protein.side === side && protein.outcome === "unique",
+      )
+      .map((protein) => protein.proteinId),
+  );
+  let previousTop3: number | undefined;
+  let rank = 0;
+  const allRows = ranked.map((entry, index) => {
+    if (previousTop3 === undefined || entry.top3 !== previousTop3) {
+      rank = index + 1;
+      previousTop3 = entry.top3;
+    }
+    const percentile =
+      populationSize <= 1 ? 1 : (populationSize - rank) / (populationSize - 1);
+    const binIndex = Math.min(9, Math.floor(percentile * 10));
+    return {
+      ...entry,
+      rank,
+      populationSize,
+      percentile,
+      percentileBin: percentileBinLabels[binIndex]!,
+    };
+  });
+  const rows = allRows.filter(({ protein }) => uniqueIds.has(protein.id));
+  const counts = percentileBinLabels.map(
+    (label) => rows.filter((row) => row.percentileBin === label).length,
+  );
+  return {
+    populationSize,
+    uniqueProteinCount: rows.length,
+    rows,
+    bins: percentileBinLabels.map((label, index) => ({
+      label,
+      count: counts[index]!,
+      fraction: rows.length ? counts[index]! / rows.length : 0,
+    })),
+  };
 }
 
 function distinctPeptideCount(
@@ -184,6 +272,14 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     [
       "Reconciled Proteins",
       "One final current outcome for every Old and New protein.",
+    ],
+    [
+      "Old Unique Abundance",
+      "Old-search unique protein groups ranked by Top3 against all included Old-search protein groups, with 10-percentile histogram bins.",
+    ],
+    [
+      "New Unique Abundance",
+      "New-search unique protein groups ranked by Top3 against all included New-search protein groups, with 10-percentile histogram bins.",
     ],
     [
       "Equivalence Mappings",
@@ -941,6 +1037,148 @@ function addFinalProteinOutcomes(
     sheet.getColumn(key).numFmt = "0.000E+00";
 }
 
+function addUniqueAbundanceSheet(
+  workbook: ExcelJS.Workbook,
+  project: ComparisonProject,
+  database: ParsedDatabase,
+  side: DatabaseSide,
+) {
+  const label = side === "old" ? "Old" : "New";
+  const snapshot = buildUniqueAbundanceSnapshot(project, database, side);
+  const sheet = workbook.addWorksheet(`${label} Unique Abundance`);
+  sheet.getCell("A1").value = `${label} unique protein Top3 distribution`;
+  sheet.mergeCells("A1:M1");
+  sheet.getCell("A1").font = {
+    bold: true,
+    size: 16,
+    color: { argb: reportColors.text },
+  };
+  sheet.getCell("A2").value = "Search file";
+  sheet.getCell("B2").value = database.summary.fileName;
+  sheet.mergeCells("B2:M2");
+  sheet.getCell("A3").value = "Method";
+  sheet.getCell("B3").value =
+    "Top3 is a relative abundance proxy: the sum of the three highest retained peptide intensity or area values for each protein group. Rank and percentile use all included protein groups in this search. No spiked-in quantitation standards or absolute protein abundance calculations are included.";
+  sheet.mergeCells("B3:M4");
+  sheet.getCell("B3").alignment = { vertical: "top", wrapText: true };
+  sheet.getCell("A5").value = "Ranking population";
+  sheet.getCell("B5").value = snapshot.populationSize;
+  sheet.getCell("C5").value = "Unique protein groups";
+  sheet.getCell("D5").value = snapshot.uniqueProteinCount;
+
+  const detailHeaders = [
+    "Top3 rank",
+    "Rank within search",
+    "Top3 percentile",
+    "Percentile bin",
+    "Top3 Sum",
+    "Protein group ID",
+    "Representative accession",
+    "All accessions",
+    "Preferred names",
+    "Protein names",
+    "Description",
+    "Detected peptide count",
+    "Proteotypic peptide count",
+  ];
+  sheet.getRow(7).values = detailHeaders;
+  styleHeader(sheet.getRow(7));
+  for (const row of snapshot.rows) {
+    const protein = row.protein;
+    sheet.addRow([
+      row.rank,
+      `${row.rank} of ${row.populationSize}`,
+      row.percentile,
+      row.percentileBin,
+      row.top3,
+      protein.id,
+      protein.sourceGrouping?.representativeAccession ??
+        protein.accessions[0] ??
+        null,
+      protein.accessions.join("; "),
+      joinOrNull(protein.preferredNames),
+      joinOrNull(protein.names),
+      joinOrNull(protein.descriptions),
+      protein.peptideCount,
+      protein.peptides.filter((peptide) => peptide.proteotypic).length,
+    ]);
+  }
+
+  sheet.getCell("O1").value = "Unique protein histogram";
+  sheet.mergeCells("O1:Q1");
+  sheet.getRow(2).getCell(15).value = "Top3 percentile bin";
+  sheet.getRow(2).getCell(16).value = "Unique protein groups";
+  sheet.getRow(2).getCell(17).value = "Percent of unique proteins";
+  for (const rowNumber of [1, 2]) {
+    for (let column = 15; column <= 17; column += 1) {
+      const cell = sheet.getCell(rowNumber, column);
+      cell.font = { bold: true, color: { argb: reportColors.white } };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: reportColors.navy },
+      };
+      cell.alignment = { vertical: "middle", wrapText: true };
+    }
+  }
+  for (const [index, bin] of snapshot.bins.entries()) {
+    const rowNumber = index + 3;
+    sheet.getCell(rowNumber, 15).value = bin.label;
+    sheet.getCell(rowNumber, 16).value = bin.count;
+    sheet.getCell(rowNumber, 17).value = bin.fraction;
+  }
+  sheet.getCell("O13").value = "Total";
+  sheet.getCell("P13").value = snapshot.uniqueProteinCount;
+  sheet.getCell("Q13").value = snapshot.uniqueProteinCount ? 1 : 0;
+  sheet.getRow(13).font = { bold: true };
+  sheet.addConditionalFormatting({
+    ref: "P3:P12",
+    rules: [
+      {
+        type: "dataBar",
+        priority: 1,
+        cfvo: [{ type: "min" }, { type: "max" }],
+      },
+    ],
+  });
+
+  const widths = [
+    14, 20, 18, 18, 18, 38, 28, 36, 28, 34, 60, 22, 26, 3, 20, 22, 26,
+  ];
+  widths.forEach((width, index) => {
+    sheet.getColumn(index + 1).width = width;
+  });
+  sheet.getColumn(1).numFmt = "#,##0";
+  sheet.getColumn(3).numFmt = "0.0%";
+  sheet.getColumn(5).numFmt = "0.000E+00";
+  sheet.getColumn(12).numFmt = "#,##0";
+  sheet.getColumn(13).numFmt = "#,##0";
+  sheet.getColumn(16).numFmt = "#,##0";
+  sheet.getColumn(17).numFmt = "0.0%";
+  sheet.getColumn(11).alignment = { vertical: "top", wrapText: true };
+  sheet.autoFilter = {
+    from: { row: 7, column: 1 },
+    to: { row: 7, column: detailHeaders.length },
+  };
+  sheet.views = [
+    { state: "frozen", xSplit: 2, ySplit: 7, showGridLines: false },
+  ];
+  sheet.properties.defaultRowHeight = 18;
+  sheet.getRow(3).height = 30;
+  sheet.getRow(4).height = 30;
+}
+
+function addUniqueAbundanceSheets(
+  workbook: ExcelJS.Workbook,
+  project: ComparisonProject,
+) {
+  // This calculation is intentionally export-only. It is not referenced by
+  // dashboard rendering, inspection, review saves, or reconciliation updates.
+  const effective = effectiveDatabases(project);
+  addUniqueAbundanceSheet(workbook, project, effective.oldDatabase, "old");
+  addUniqueAbundanceSheet(workbook, project, effective.newDatabase, "new");
+}
+
 function auditTimeZone() {
   return (
     Intl.DateTimeFormat().resolvedOptions().timeZone || "System local time"
@@ -1398,7 +1636,8 @@ function finishReportWorkbook(workbook: ExcelJS.Workbook) {
   for (const sheet of workbook.worksheets) {
     if (
       sheet.name !== "Report Guide" &&
-      sheet.name !== "Settings and Provenance"
+      sheet.name !== "Settings and Provenance" &&
+      !sheet.name.endsWith("Unique Abundance")
     ) {
       styleDataSheet(sheet);
     }
@@ -1694,6 +1933,7 @@ export async function writeComparisonWorkbook(
   addExclusionSheets(workbook, project);
   addReconciledSummary(workbook, project);
   addFinalProteinOutcomes(workbook, project);
+  addUniqueAbundanceSheets(workbook, project);
   addEquivalenceMappings(workbook, project);
   addProteinCrosswalk(workbook, project);
   addEquivalenceComponents(workbook, project);
