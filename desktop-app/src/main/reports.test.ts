@@ -305,6 +305,13 @@ describe("complete Excel report", () => {
     expect(oldUniqueAbundance.getCell("D8").value).toBe("0% to <10%");
     expect(oldUniqueAbundance.getCell("G8").value).toBe("OLD-2");
     expect(oldUniqueAbundance.getCell("P13").value).toBe(1);
+    expect(
+      (
+        oldUniqueAbundance.model as unknown as {
+          conditionalFormattings?: unknown[];
+        }
+      ).conditionalFormattings ?? [],
+    ).toEqual([]);
 
     const newUniqueAbundance = workbook.getWorksheet("New Unique Abundance")!;
     expect(newUniqueAbundance.getCell("B5").value).toBe(2);

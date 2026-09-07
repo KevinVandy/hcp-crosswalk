@@ -1131,17 +1131,6 @@ function addUniqueAbundanceSheet(
   sheet.getCell("P13").value = snapshot.uniqueProteinCount;
   sheet.getCell("Q13").value = snapshot.uniqueProteinCount ? 1 : 0;
   sheet.getRow(13).font = { bold: true };
-  sheet.addConditionalFormatting({
-    ref: "P3:P12",
-    rules: [
-      {
-        type: "dataBar",
-        priority: 1,
-        cfvo: [{ type: "min" }, { type: "max" }],
-      },
-    ],
-  });
-
   const widths = [
     14, 20, 18, 18, 18, 38, 28, 36, 28, 34, 60, 22, 26, 3, 20, 22, 26,
   ];
