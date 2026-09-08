@@ -83,18 +83,76 @@ function recalculateProtein(
   };
 }
 
+type EffectiveDatabases = {
+  oldDatabase: ParsedDatabase;
+  newDatabase: ParsedDatabase;
+};
+
+const effectiveDatabaseCache = new WeakMap<
+  ComparisonProject,
+  EffectiveDatabases
+>();
+
+function peptideOwnershipCounts(proteins: ProteinGroup[]) {
+  const peptideSequences = new Set(
+    proteins.flatMap((protein) =>
+      protein.peptides.map((peptide) => peptide.sequence),
+    ),
+  );
+  const prefixLengths = new Set(
+    [...peptideSequences].map((sequence) => Math.min(6, sequence.length)),
+  );
+  const candidatesByLength = new Map<number, Map<string, ProteinGroup[]>>();
+  for (const length of prefixLengths) {
+    const candidates = new Map<string, ProteinGroup[]>();
+    for (const protein of proteins) {
+      const observedPrefixes = new Set<string>();
+      for (
+        let index = 0;
+        index <= protein.sequence.length - length;
+        index += 1
+      ) {
+        observedPrefixes.add(protein.sequence.slice(index, index + length));
+      }
+      for (const prefix of observedPrefixes) {
+        const entries = candidates.get(prefix);
+        if (entries) entries.push(protein);
+        else candidates.set(prefix, [protein]);
+      }
+    }
+    candidatesByLength.set(length, candidates);
+  }
+
+  const owners = new Map<string, number>();
+  for (const sequence of peptideSequences) {
+    const length = Math.min(6, sequence.length);
+    const candidates =
+      candidatesByLength.get(length)?.get(sequence.slice(0, length)) ?? [];
+    owners.set(
+      sequence,
+      candidates.filter((protein) => protein.sequence.includes(sequence))
+        .length,
+    );
+  }
+  return owners;
+}
+
 export function effectiveDatabases(project: ComparisonProject): {
   oldDatabase: ParsedDatabase;
   newDatabase: ParsedDatabase;
 } {
+  const cached = effectiveDatabaseCache.get(project);
+  if (cached) return cached;
   const active = (project.exclusions?.records ?? []).filter(
     (record) => record.active,
   );
   if (!active.length) {
-    return {
+    const result = {
       oldDatabase: project.oldDatabase,
       newDatabase: project.newDatabase,
     };
+    effectiveDatabaseCache.set(project, result);
+    return result;
   }
   const excludedProteins = new Set(
     active
@@ -129,18 +187,7 @@ export function effectiveDatabases(project: ComparisonProject): {
             proteinKey(protein.side, protein.id),
           ) || protein.peptideCount >= project.settings.minimumPeptides,
       );
-    const owners = new Map<string, number>();
-    for (const peptideSequence of new Set(
-      retained.flatMap((protein) =>
-        protein.peptides.map((peptide) => peptide.sequence),
-      ),
-    )) {
-      owners.set(
-        peptideSequence,
-        retained.filter((protein) => protein.sequence.includes(peptideSequence))
-          .length,
-      );
-    }
+    const owners = peptideOwnershipCounts(retained);
     const proteins = retained.map((protein) => ({
       ...protein,
       peptides: protein.peptides.map((peptide) => ({
@@ -154,10 +201,12 @@ export function effectiveDatabases(project: ComparisonProject): {
       proteins,
     };
   };
-  return {
+  const result = {
     oldDatabase: build(project.oldDatabase),
     newDatabase: build(project.newDatabase),
   };
+  effectiveDatabaseCache.set(project, result);
+  return result;
 }
 
 function automaticDisposition(row: ComparisonRow) {
@@ -349,7 +398,7 @@ export function projectWithEffectiveExclusions(
     new: newDatabase.proteins.map((protein) => protein.id),
   };
   const effectiveRows = rows.filter((row) => row.active !== false);
-  return initializeProjectReconciliation({
+  const result = initializeProjectReconciliation({
     ...project,
     rows,
     counts: deriveCounts(effectiveRows, oldDatabase, newDatabase),
@@ -359,6 +408,8 @@ export function projectWithEffectiveExclusions(
     },
     reconciliation: undefined,
   });
+  effectiveDatabaseCache.set(result, { oldDatabase, newDatabase });
+  return result;
 }
 
 function validateRequest(

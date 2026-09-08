@@ -172,6 +172,69 @@ it("restores excluded protein evidence without deleting the audit event", () => 
   ).toBe(true);
 });
 
+it("caches effective databases and updates proteotypic ownership exactly", () => {
+  const base = project();
+  const sharedSequence = "PEPTIDE";
+  const oldOne = protein("old", "old-1", [sharedSequence, "AAA", "BBB"]);
+  oldOne.sequence = `XXX${sharedSequence}YYYAAABBB`;
+  oldOne.peptides[0]!.proteotypic = false;
+  const oldTwo = protein("old", "old-2", [sharedSequence, "CCC", "DDD"]);
+  oldTwo.sequence = `ZZZ${sharedSequence}QQQCCCDDD`;
+  oldTwo.peptides[0]!.proteotypic = false;
+  const oldDatabase = {
+    ...base.oldDatabase,
+    proteins: [oldOne, oldTwo],
+    summary: {
+      ...base.oldDatabase.summary,
+      proteinsBeforeFilter: 2,
+      proteinsAfterFilter: 2,
+      sequenceGroups: 2,
+    },
+  };
+  const rows = [
+    {
+      ...base.rows[0]!,
+      id: "old-one-only",
+      oldProtein: oldOne,
+      newProtein: undefined,
+      peptideMetrics: buildPeptidePairMetrics(oldOne, undefined),
+    },
+    {
+      ...base.rows[0]!,
+      id: "old-two-only",
+      oldProtein: oldTwo,
+      newProtein: undefined,
+      peptideMetrics: buildPeptidePairMetrics(oldTwo, undefined),
+    },
+  ];
+  const prepared = initializeProjectReconciliation({
+    ...base,
+    oldDatabase,
+    rows,
+    counts: deriveCounts(rows, oldDatabase, base.newDatabase),
+  });
+  const excluded = applyExclusion(
+    prepared,
+    {
+      targetType: "protein-group",
+      side: "old",
+      proteinId: "old-2",
+      reason: "common-contaminant",
+      note: "Remove the second sequence owner.",
+    },
+    { exclusionId: "exclude-owner", timestamp: "2026-09-08T12:00:00.000Z" },
+  );
+
+  const first = effectiveDatabases(excluded);
+  const second = effectiveDatabases(excluded);
+  expect(second).toBe(first);
+  expect(first.oldDatabase.proteins).toHaveLength(1);
+  expect(first.oldDatabase.proteins[0]?.peptides[0]).toMatchObject({
+    sequence: sharedSequence,
+    proteotypic: true,
+  });
+});
+
 it("supersedes an analyst decision when its peptide evidence changes", () => {
   const reviewed = applyReconciliationDecision(
     project(),

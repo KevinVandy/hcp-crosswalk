@@ -166,6 +166,7 @@ describe("local comparison storage", () => {
     expect(reloaded.warningAcknowledgements?.[0]?.note).toContain(
       "Reviewed the peptide evidence",
     );
+    expect(await loadStoredComparison(id)).toBe(reloaded);
   });
 
   it("creates, lists, reloads, and updates an atomic JSON project", async () => {

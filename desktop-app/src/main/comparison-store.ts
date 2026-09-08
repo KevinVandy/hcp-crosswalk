@@ -40,9 +40,25 @@ import {
 const comparisonIdPattern = /^[0-9a-f-]{36}$/i;
 
 let configuredStorageDirectory: string | undefined;
+const loadedComparisonCache = new Map<string, AnyComparisonProject>();
+const maximumCachedComparisons = 2;
+
+function cacheLoadedComparison(
+  cacheKey: string,
+  project: AnyComparisonProject,
+) {
+  loadedComparisonCache.delete(cacheKey);
+  loadedComparisonCache.set(cacheKey, project);
+  while (loadedComparisonCache.size > maximumCachedComparisons) {
+    const oldest = loadedComparisonCache.keys().next().value;
+    if (!oldest) break;
+    loadedComparisonCache.delete(oldest);
+  }
+}
 
 export function configureComparisonStore(directory: string) {
   configuredStorageDirectory = directory;
+  loadedComparisonCache.clear();
 }
 
 export function storageDirectory() {
@@ -112,23 +128,38 @@ export async function saveStoredComparison(
     metadataPath(id),
     projectSummary(id, project, updatedAt),
   );
+  const cacheKey = projectPath(id);
+  if (project.version !== 2 || project.reconciliation) {
+    cacheLoadedComparison(cacheKey, project);
+  } else {
+    loadedComparisonCache.delete(cacheKey);
+  }
 }
 
 export async function loadStoredComparison(
   id: string,
 ): Promise<AnyComparisonProject> {
   try {
+    const cacheKey = projectPath(id);
+    const cached = loadedComparisonCache.get(cacheKey);
+    if (cached) {
+      cacheLoadedComparison(cacheKey, cached);
+      return cached;
+    }
     const project = JSON.parse(
-      await readFile(projectPath(id), "utf8"),
+      await readFile(cacheKey, "utf8"),
     ) as AnyComparisonProject;
-    return project.version === 2
-      ? projectWithEffectiveExclusions(
-          initializeProjectReconciliation({
-            ...project,
-            rows: project.rows.map(applyAutomaticReviewStatus),
-          }),
-        )
-      : project;
+    const loaded =
+      project.version === 2
+        ? projectWithEffectiveExclusions(
+            initializeProjectReconciliation({
+              ...project,
+              rows: project.rows.map(applyAutomaticReviewStatus),
+            }),
+          )
+        : project;
+    cacheLoadedComparison(cacheKey, loaded);
+    return loaded;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new Error("This saved comparison could not be found.");

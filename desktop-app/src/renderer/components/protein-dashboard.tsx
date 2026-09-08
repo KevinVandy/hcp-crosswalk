@@ -343,7 +343,32 @@ export function ProteinDashboard({
   const comparisonTableRef = useRef<HTMLDivElement>(null);
   const activeRows = activeComparisonRows(project);
   const selected = activeRows.find((row) => row.id === selectedId);
-  const effective = effectiveDatabases(project);
+  const effectiveCache = useRef<
+    | {
+        key: string;
+        databases: ReturnType<typeof effectiveDatabases>;
+      }
+    | undefined
+  >(undefined);
+  const effectiveKey = [
+    project.createdAt,
+    project.oldDatabase.summary.fileName,
+    project.newDatabase.summary.fileName,
+    project.oldDatabase.proteins.length,
+    project.newDatabase.proteins.length,
+    project.settings.minimumPeptides,
+    ...(project.exclusions?.records ?? []).map(
+      (record) =>
+        `${record.id}:${record.active ? "active" : "restored"}:${record.restoredAt ?? ""}`,
+    ),
+  ].join("|");
+  if (effectiveCache.current?.key !== effectiveKey) {
+    effectiveCache.current = {
+      key: effectiveKey,
+      databases: effectiveDatabases(project),
+    };
+  }
+  const effective = effectiveCache.current.databases;
   useEffect(() => {
     setSelectedId(undefined);
     setLastInspectedId(undefined);
