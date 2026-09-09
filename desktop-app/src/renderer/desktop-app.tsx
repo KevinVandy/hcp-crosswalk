@@ -193,9 +193,15 @@ const defaultNormalizationSettings: NormalizationSettings = {
   confidenceThreshold: 95,
   minimumPeptideLength: 6,
   confidenceInclusive: true,
-  intensityAggregation: "mean",
+  intensityAggregation: "maximum",
   upstreamFiltered: false,
   upstreamFilteringNote: "",
+  skylineLibraryProbabilityEnabled: false,
+  skylineLibraryProbabilityOperator: "less-than-or-equal",
+  skylineLibraryProbabilityThreshold: 0.01,
+  skylineLibraryScore1Enabled: false,
+  skylineLibraryScore1Operator: "greater-than-or-equal",
+  skylineLibraryScore1Threshold: 1,
 };
 
 const normalizationCategoryLabels: Record<NormalizationReviewCategory, string> =
@@ -228,7 +234,8 @@ function NewComparisonWorkspace({
   diagnostics?: DesktopDiagnostics;
   onCompleted: (comparisonId: string) => void;
 }) {
-  const [inputFormat, setInputFormat] = useState<InputSourceFormat>("skyline");
+  const [inputFormat, setInputFormat] =
+    useState<InputSourceFormat>("skyline-csv");
   const [oldFile, setOldFile] = useState<WorkbookSelection>();
   const [newFile, setNewFile] = useState<WorkbookSelection>();
   const [oldFasta, setOldFasta] = useState<WorkbookSelection>();
@@ -245,6 +252,13 @@ function NewComparisonWorkspace({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string>();
   const cancelRequested = useRef(false);
+  const normalizedImport = inputFormat !== "skyline";
+  const sourceLabel =
+    inputFormat === "proteinpilot"
+      ? "ProteinPilot"
+      : inputFormat === "skyline-csv"
+        ? "Skyline CSV"
+        : "Skyline workbook";
 
   useEffect(() => window.hcpCrosswalk.onAnalysisProgress(setProgress), []);
 
@@ -269,6 +283,10 @@ function NewComparisonWorkspace({
 
   const changeInputFormat = (format: InputSourceFormat) => {
     setInputFormat(format);
+    setNormalizationSettings((current) => ({
+      ...current,
+      intensityAggregation: format === "skyline-csv" ? "maximum" : "mean",
+    }));
     setOldFile(undefined);
     setNewFile(undefined);
     setOldFasta(undefined);
@@ -304,6 +322,8 @@ function NewComparisonWorkspace({
     });
     try {
       const preview = await window.hcpCrosswalk.previewNormalization({
+        inputFormat:
+          inputFormat === "skyline-csv" ? "skyline-csv" : "proteinpilot",
         oldPath: oldFile.path,
         newPath: newFile.path,
         oldFastaPath: oldFasta.path,
@@ -361,7 +381,7 @@ function NewComparisonWorkspace({
   const run = async () => {
     if (!oldFile || !newFile) return;
     if (
-      inputFormat === "proteinpilot" &&
+      normalizedImport &&
       (!oldFasta ||
         !newFasta ||
         !normalizationPreview ||
@@ -369,7 +389,7 @@ function NewComparisonWorkspace({
           normalizationPreview.reviewItems.length)
     ) {
       setError(
-        "Review the ProteinPilot normalization and confirm every flagged item before running the comparison.",
+        `Review the ${sourceLabel} normalization and confirm every flagged item before running the comparison.`,
       );
       return;
     }
@@ -388,7 +408,7 @@ function NewComparisonWorkspace({
         newPath: newFile.path,
         settings,
         inputFormat,
-        ...(inputFormat === "proteinpilot"
+        ...(normalizedImport
           ? {
               oldFastaPath: oldFasta!.path,
               newFastaPath: newFasta!.path,
@@ -451,10 +471,10 @@ function NewComparisonWorkspace({
         <CardContent className="flex flex-wrap gap-3">
           <Button
             type="button"
-            variant={inputFormat === "skyline" ? "default" : "outline"}
-            onClick={() => changeInputFormat("skyline")}
+            variant={inputFormat === "skyline-csv" ? "default" : "outline"}
+            onClick={() => changeInputFormat("skyline-csv")}
           >
-            Skyline workbook
+            Skyline CSV + FASTA
           </Button>
           <Button
             type="button"
@@ -463,43 +483,58 @@ function NewComparisonWorkspace({
           >
             ProteinPilot Peptide Summary
           </Button>
+          <Button
+            type="button"
+            variant={inputFormat === "skyline" ? "default" : "outline"}
+            onClick={() => changeInputFormat("skyline")}
+          >
+            Skyline workbook (legacy)
+          </Button>
         </CardContent>
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
         <FileChoice
           label="Old database search"
-          tooltip={`Choose the ${inputFormat === "skyline" ? "Skyline workbook" : "ProteinPilot Peptide Summary text export"} produced against the older protein database.`}
+          tooltip={`Choose the ${sourceLabel} result produced against the older protein database.`}
           description={
             inputFormat === "skyline"
-              ? "Old Skyline results"
-              : "Old ProteinPilot .txt results"
+              ? "Old legacy Skyline results"
+              : inputFormat === "skyline-csv"
+                ? "Old Skyline .csv results"
+                : "Old ProteinPilot .txt results"
           }
           selection={oldFile}
           onChoose={() => void choose("old")}
           emptyHint={
             inputFormat === "skyline"
               ? "Choose an .xlsx workbook"
-              : "Choose a tab-delimited .txt file"
+              : inputFormat === "skyline-csv"
+                ? "Choose a .csv file"
+                : "Choose a tab-delimited .txt file"
           }
         />
         <FileChoice
           label="New database search"
-          tooltip={`Choose the ${inputFormat === "skyline" ? "Skyline workbook" : "ProteinPilot Peptide Summary text export"} produced against the newer protein database.`}
+          tooltip={`Choose the ${sourceLabel} result produced against the newer protein database.`}
           description={
             inputFormat === "skyline"
-              ? "New Skyline results"
-              : "New ProteinPilot .txt results"
+              ? "New legacy Skyline results"
+              : inputFormat === "skyline-csv"
+                ? "New Skyline .csv results"
+                : "New ProteinPilot .txt results"
           }
           selection={newFile}
           onChoose={() => void choose("new")}
           emptyHint={
             inputFormat === "skyline"
               ? "Choose an .xlsx workbook"
-              : "Choose a tab-delimited .txt file"
+              : inputFormat === "skyline-csv"
+                ? "Choose a .csv file"
+                : "Choose a tab-delimited .txt file"
           }
         />
-        {inputFormat === "proteinpilot" && (
+        {normalizedImport && (
           <>
             <FileChoice
               label="Old clean CHO FASTA"
@@ -521,7 +556,7 @@ function NewComparisonWorkspace({
         )}
       </div>
 
-      {inputFormat === "proteinpilot" && (
+      {normalizedImport && (
         <Card className="mt-5">
           <CardHeader className="border-b">
             <CardTitle>Import normalization</CardTitle>
@@ -532,18 +567,29 @@ function NewComparisonWorkspace({
           </CardHeader>
           <CardContent className="space-y-6 pt-1">
             <div className="grid gap-x-10 gap-y-7 md:grid-cols-2">
-              <SettingSlider
-                label="Minimum confidence"
-                tooltip="ProteinPilot rows are accepted when Conf is greater than or equal to this user-selected percentage. A numerical tolerance prevents exported floating-point noise from changing the displayed threshold."
-                detail="Inclusive peptide-identification threshold"
-                value={normalizationSettings.confidenceThreshold}
-                suffix="%"
-                min={0}
-                max={100}
-                onChange={(confidenceThreshold) =>
-                  updateNormalizationSettings({ confidenceThreshold })
-                }
-              />
+              {inputFormat === "proteinpilot" ? (
+                <SettingSlider
+                  label="Minimum confidence"
+                  tooltip="ProteinPilot rows are accepted when Conf is greater than or equal to this user-selected percentage. A numerical tolerance prevents exported floating-point noise from changing the displayed threshold."
+                  detail="Inclusive peptide-identification threshold"
+                  value={normalizationSettings.confidenceThreshold}
+                  suffix="%"
+                  min={0}
+                  max={100}
+                  onChange={(confidenceThreshold) =>
+                    updateNormalizationSettings({ confidenceThreshold })
+                  }
+                />
+              ) : (
+                <div className="rounded-lg border bg-muted/25 p-4 text-sm">
+                  <p className="font-medium">Identified = True</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    Skyline identification status is the required primary
+                    acceptance rule. False rows remain in the import audit but
+                    do not enter reconciliation.
+                  </p>
+                </div>
+              )}
               <SettingSlider
                 label="Minimum peptide length"
                 tooltip="Peptides shorter than this number of unmodified amino acids are retained in the normalization audit but excluded from protein evidence."
@@ -556,6 +602,104 @@ function NewComparisonWorkspace({
                 }
               />
             </div>
+            {inputFormat === "skyline-csv" && (
+              <div className="rounded-lg border p-4">
+                <div>
+                  <p className="text-sm font-medium">
+                    Optional Skyline library-score filters
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    Both filters are disabled by default. They are secondary
+                    raw-score gates, not confidence percentages, and are applied
+                    independently to each search after Identified=True.
+                  </p>
+                </div>
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  {(
+                    [
+                      {
+                        label: "Library Probability Score",
+                        enabled: Boolean(
+                          normalizationSettings.skylineLibraryProbabilityEnabled,
+                        ),
+                        enabledKey: "skylineLibraryProbabilityEnabled" as const,
+                        operator:
+                          normalizationSettings.skylineLibraryProbabilityOperator ??
+                          "less-than-or-equal",
+                        operatorKey:
+                          "skylineLibraryProbabilityOperator" as const,
+                        threshold:
+                          normalizationSettings.skylineLibraryProbabilityThreshold ??
+                          0.01,
+                        thresholdKey:
+                          "skylineLibraryProbabilityThreshold" as const,
+                        step: "0.000001",
+                      },
+                      {
+                        label: "Library Score1",
+                        enabled: Boolean(
+                          normalizationSettings.skylineLibraryScore1Enabled,
+                        ),
+                        enabledKey: "skylineLibraryScore1Enabled" as const,
+                        operator:
+                          normalizationSettings.skylineLibraryScore1Operator ??
+                          "greater-than-or-equal",
+                        operatorKey: "skylineLibraryScore1Operator" as const,
+                        threshold:
+                          normalizationSettings.skylineLibraryScore1Threshold ??
+                          1,
+                        thresholdKey: "skylineLibraryScore1Threshold" as const,
+                        step: "1",
+                      },
+                    ] as const
+                  ).map((filter) => (
+                    <div key={filter.label} className="rounded-md border p-3">
+                      <label className="flex items-center gap-2 text-xs font-medium">
+                        <input
+                          type="checkbox"
+                          checked={filter.enabled}
+                          onChange={(event) =>
+                            updateNormalizationSettings({
+                              [filter.enabledKey]: event.target.checked,
+                            })
+                          }
+                        />
+                        Apply {filter.label} filter
+                      </label>
+                      <div className="mt-3 grid grid-cols-[1fr_1fr] gap-2">
+                        <select
+                          aria-label={`${filter.label} operator`}
+                          className="h-9 rounded-md border bg-background px-2 text-sm"
+                          disabled={!filter.enabled}
+                          value={filter.operator}
+                          onChange={(event) =>
+                            updateNormalizationSettings({
+                              [filter.operatorKey]: event.target.value,
+                            })
+                          }
+                        >
+                          <option value="less-than-or-equal">≤</option>
+                          <option value="greater-than-or-equal">≥</option>
+                        </select>
+                        <input
+                          aria-label={`${filter.label} threshold`}
+                          className="h-9 rounded-md border bg-background px-2 text-sm tabular-nums"
+                          type="number"
+                          step={filter.step}
+                          disabled={!filter.enabled}
+                          value={filter.threshold}
+                          onChange={(event) =>
+                            updateNormalizationSettings({
+                              [filter.thresholdKey]: Number(event.target.value),
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="rounded-lg border p-4">
               <label className="flex items-start gap-3 text-sm font-medium">
                 <input
@@ -622,11 +766,25 @@ function NewComparisonWorkspace({
                             {summary.rowsRead.toLocaleString()}
                           </dd>
                           <dt className="text-muted-foreground">
-                            Confidence accepted
+                            {normalizationPreview.format === "skyline-csv"
+                              ? "Identified = True"
+                              : "Confidence accepted"}
                           </dt>
                           <dd className="text-right tabular-nums">
                             {summary.confidenceAcceptedRows.toLocaleString()}
                           </dd>
+                          {normalizationPreview.format === "skyline-csv" && (
+                            <>
+                              <dt className="text-muted-foreground">
+                                Optional-score rejected
+                              </dt>
+                              <dd className="text-right tabular-nums">
+                                {(
+                                  summary.optionalScoreRejectedRows ?? 0
+                                ).toLocaleString()}
+                              </dd>
+                            </>
+                          )}
                           <dt className="text-muted-foreground">
                             Short peptides
                           </dt>
@@ -960,7 +1118,7 @@ function NewComparisonWorkspace({
             !newFile ||
             running ||
             !diagnostics?.blast.available ||
-            (inputFormat === "proteinpilot" &&
+            (normalizedImport &&
               (!oldFasta ||
                 !newFasta ||
                 !normalizationPreview ||

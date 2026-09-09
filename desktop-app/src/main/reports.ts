@@ -36,6 +36,12 @@ const reportColors = {
   text: "1F2937",
 };
 
+function sourceFormatLabel(format: string) {
+  if (format === "proteinpilot") return "ProteinPilot";
+  if (format === "skyline-csv") return "Skyline CSV";
+  return "Skyline";
+}
+
 function styleHeader(row: ExcelJS.Row) {
   row.height = 24;
   row.font = { bold: true, color: { argb: reportColors.white } };
@@ -221,7 +227,7 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       ? [
           [
             "Normalization Summary",
-            "ProteinPilot thresholds, clean-FASTA scope, conditioning counts, and declared upstream processing.",
+            "Import acceptance rules, clean-FASTA scope, conditioning counts, and declared upstream processing.",
           ],
           [
             "Import Review",
@@ -229,7 +235,7 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
           ],
           [
             "Quantitation Standards",
-            "ProteinPilot observations retained separately for future quantitation; these do not contribute to HCP counts or reconciliation.",
+            "Search observations retained separately for future quantitation; these do not contribute to HCP counts or reconciliation.",
           ],
         ]
       : []),
@@ -424,16 +430,53 @@ function addNormalizationSheets(
   const rows: Array<[string, string | number, string | number, string]> = [
     [
       "Source format",
-      "ProteinPilot Peptide Summary",
-      "ProteinPilot Peptide Summary",
-      "Native tab-delimited source files as provided to HCP Crosswalk.",
+      normalization.format === "skyline-csv"
+        ? "Skyline CSV + FASTA"
+        : "ProteinPilot Peptide Summary",
+      normalization.format === "skyline-csv"
+        ? "Skyline CSV + FASTA"
+        : "ProteinPilot Peptide Summary",
+      normalization.format === "skyline-csv"
+        ? "Native Skyline CSV source groups normalized against the clean FASTA."
+        : "Native tab-delimited source files as provided to HCP Crosswalk.",
     ],
-    [
-      "Minimum confidence (%)",
-      normalization.settings.confidenceThreshold,
-      normalization.settings.confidenceThreshold,
-      "Inclusive user-selected threshold fixed when normalization was finalized.",
-    ],
+    ...(normalization.format === "proteinpilot"
+      ? ([
+          [
+            "Minimum confidence (%)",
+            normalization.settings.confidenceThreshold,
+            normalization.settings.confidenceThreshold,
+            "Inclusive user-selected threshold fixed when normalization was finalized.",
+          ],
+        ] as Array<[string, string | number, string | number, string]>)
+      : ([
+          [
+            "Primary peptide acceptance",
+            "Identified = True",
+            "Identified = True",
+            "Applied independently to each Skyline search before any optional library-score filter.",
+          ],
+          [
+            "Library Probability Score filter",
+            normalization.settings.skylineLibraryProbabilityEnabled
+              ? `${normalization.settings.skylineLibraryProbabilityOperator === "greater-than-or-equal" ? "≥" : "≤"} ${normalization.settings.skylineLibraryProbabilityThreshold}`
+              : "Disabled",
+            normalization.settings.skylineLibraryProbabilityEnabled
+              ? `${normalization.settings.skylineLibraryProbabilityOperator === "greater-than-or-equal" ? "≥" : "≤"} ${normalization.settings.skylineLibraryProbabilityThreshold}`
+              : "Disabled",
+            "Optional raw-score filter; not represented as a confidence percentage.",
+          ],
+          [
+            "Library Score1 filter",
+            normalization.settings.skylineLibraryScore1Enabled
+              ? `${normalization.settings.skylineLibraryScore1Operator === "less-than-or-equal" ? "≤" : "≥"} ${normalization.settings.skylineLibraryScore1Threshold}`
+              : "Disabled",
+            normalization.settings.skylineLibraryScore1Enabled
+              ? `${normalization.settings.skylineLibraryScore1Operator === "less-than-or-equal" ? "≤" : "≥"} ${normalization.settings.skylineLibraryScore1Threshold}`
+              : "Disabled",
+            "Optional raw-score filter; not represented as a confidence percentage.",
+          ],
+        ] as Array<[string, string | number, string | number, string]>)),
     [
       "Minimum peptide length (aa)",
       normalization.settings.minimumPeptideLength,
@@ -442,9 +485,11 @@ function addNormalizationSheets(
     ],
     [
       "Intensity aggregation",
-      "Arithmetic mean",
-      "Arithmetic mean",
-      "Mean ProteinPilot Intensity (Peptide) per native ProteinPilot group and unmodified peptide sequence.",
+      normalization.format === "skyline-csv" ? "Maximum" : "Arithmetic mean",
+      normalization.format === "skyline-csv" ? "Maximum" : "Arithmetic mean",
+      normalization.format === "skyline-csv"
+        ? "Maximum precursor Total Area per native Skyline group and unmodified peptide sequence, matching the legacy Skyline import behavior."
+        : "Mean ProteinPilot Intensity (Peptide) per native ProteinPilot group and unmodified peptide sequence.",
     ],
     [
       "Source rows read",
@@ -453,11 +498,25 @@ function addNormalizationSheets(
       "All data rows in each supplied Peptide Summary.",
     ],
     [
-      "Rows meeting confidence",
+      normalization.format === "skyline-csv"
+        ? "Rows with Identified = True"
+        : "Rows meeting confidence",
       normalization.old.confidenceAcceptedRows,
       normalization.new.confidenceAcceptedRows,
-      "Rows meeting the inclusive confidence threshold before other conditioning.",
+      normalization.format === "skyline-csv"
+        ? "Rows passing Skyline's primary identification status before length and optional score conditioning."
+        : "Rows meeting the inclusive confidence threshold before other conditioning.",
     ],
+    ...(normalization.format === "skyline-csv"
+      ? ([
+          [
+            "Rows rejected by optional score filters",
+            normalization.old.optionalScoreRejectedRows ?? 0,
+            normalization.new.optionalScoreRejectedRows ?? 0,
+            "Identified rows rejected independently within their Old or New search by an enabled library-score filter.",
+          ],
+        ] as Array<[string, string | number, string | number, string]>)
+      : []),
     [
       "Rows below minimum peptide length",
       normalization.old.shortPeptideRows,
@@ -551,7 +610,14 @@ function addNormalizationSheets(
     { header: "Reported names", key: "names", width: 75 },
     { header: "Peptide sequence", key: "sequence", width: 28 },
     { header: "Modifications", key: "modifications", width: 48 },
+    { header: "Identified", key: "identified", width: 14 },
     { header: "Confidence (%)", key: "confidence", width: 18 },
+    {
+      header: "Library Probability Score",
+      key: "libraryProbabilityScore",
+      width: 26,
+    },
+    { header: "Library Score1", key: "libraryScore1", width: 18 },
     { header: "Intensity (Peptide)", key: "intensity", width: 22 },
     { header: "HCP analysis status", key: "status", width: 28 },
   ]);
@@ -564,13 +630,23 @@ function addNormalizationSheets(
       names: observation.names,
       sequence: observation.peptideSequence,
       modifications: observation.modifications || null,
-      confidence: observation.confidence,
+      identified:
+        observation.identified === undefined
+          ? null
+          : observation.identified
+            ? "True"
+            : "False",
+      confidence: observation.confidence ?? null,
+      libraryProbabilityScore: observation.libraryProbabilityScore ?? null,
+      libraryScore1: observation.libraryScore1 ?? null,
       intensity: observation.intensity,
       status: "Excluded from HCP reconciliation",
     });
   }
   standards.getColumn("sourceRow").numFmt = "#,##0";
   standards.getColumn("confidence").numFmt = "0.0";
+  standards.getColumn("libraryProbabilityScore").numFmt = "0.000000E+00";
+  standards.getColumn("libraryScore1").numFmt = "0.###";
   standards.getColumn("intensity").numFmt = "0.000E+00";
 }
 
@@ -782,7 +858,7 @@ function addSearchProteinSheet(
         protein.accessions[0] ??
         null,
       groupingSource: protein.sourceGrouping
-        ? `${protein.sourceGrouping.sourceFormat} native group`
+        ? `${sourceFormatLabel(protein.sourceGrouping.sourceFormat)} native group`
         : "Legacy project",
       preferredNames: joinOrNull(protein.preferredNames),
       names: joinOrNull(protein.names),
@@ -1576,17 +1652,38 @@ function addSettings(workbook: ExcelJS.Workbook, project: ComparisonProject) {
     ...(project.normalization
       ? [
           ["Normalization completed", project.normalization.completedAt],
-          [
-            "Minimum confidence (%)",
-            project.normalization.settings.confidenceThreshold,
-          ],
+          ...(project.normalization.format === "proteinpilot"
+            ? [
+                [
+                  "Minimum confidence (%)",
+                  project.normalization.settings.confidenceThreshold,
+                ],
+              ]
+            : [
+                ["Primary peptide acceptance", "Identified = True"],
+                [
+                  "Library Probability Score filter",
+                  project.normalization.settings
+                    .skylineLibraryProbabilityEnabled
+                    ? `${project.normalization.settings.skylineLibraryProbabilityOperator === "greater-than-or-equal" ? "≥" : "≤"} ${project.normalization.settings.skylineLibraryProbabilityThreshold}`
+                    : "Disabled",
+                ],
+                [
+                  "Library Score1 filter",
+                  project.normalization.settings.skylineLibraryScore1Enabled
+                    ? `${project.normalization.settings.skylineLibraryScore1Operator === "less-than-or-equal" ? "≤" : "≥"} ${project.normalization.settings.skylineLibraryScore1Threshold}`
+                    : "Disabled",
+                ],
+              ]),
           [
             "Minimum peptide length (aa)",
             project.normalization.settings.minimumPeptideLength,
           ],
           [
             "Intensity aggregation",
-            project.normalization.settings.intensityAggregation,
+            project.normalization.format === "skyline-csv"
+              ? "maximum precursor Total Area"
+              : project.normalization.settings.intensityAggregation,
           ],
           [
             "Upstream filtering declared",

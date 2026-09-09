@@ -21,15 +21,24 @@ export type PeptideEvidence = {
   }>;
 };
 
-export type InputSourceFormat = "skyline" | "proteinpilot";
+export type InputSourceFormat = "skyline" | "skyline-csv" | "proteinpilot";
+
+export type NumericThresholdOperator =
+  "greater-than-or-equal" | "less-than-or-equal";
 
 export type NormalizationSettings = {
   confidenceThreshold: number;
   minimumPeptideLength: number;
   confidenceInclusive: true;
-  intensityAggregation: "mean";
+  intensityAggregation: "mean" | "maximum";
   upstreamFiltered: boolean;
   upstreamFilteringNote: string;
+  skylineLibraryProbabilityEnabled?: boolean;
+  skylineLibraryProbabilityOperator?: NumericThresholdOperator;
+  skylineLibraryProbabilityThreshold?: number;
+  skylineLibraryScore1Enabled?: boolean;
+  skylineLibraryScore1Operator?: NumericThresholdOperator;
+  skylineLibraryScore1Threshold?: number;
 };
 
 export type NormalizationReviewCategory =
@@ -76,6 +85,8 @@ export type NormalizationSideSummary = {
   fastaFileName: string;
   rowsRead: number;
   confidenceAcceptedRows: number;
+  identifiedAcceptedRows?: number;
+  optionalScoreRejectedRows?: number;
   shortPeptideRows: number;
   acceptedChoRows: number;
   reverseDecoyRows: number;
@@ -95,12 +106,15 @@ export type NormalizationQuantitationStandardObservation = {
   names: string;
   peptideSequence: string;
   modifications: string;
-  confidence: number;
+  confidence?: number;
+  identified?: boolean;
+  libraryProbabilityScore?: number;
+  libraryScore1?: number;
   intensity: number;
 };
 
 export type NormalizationPreview = {
-  format: "proteinpilot";
+  format: "proteinpilot" | "skyline-csv";
   settings: NormalizationSettings;
   old: NormalizationSideSummary;
   new: NormalizationSideSummary;

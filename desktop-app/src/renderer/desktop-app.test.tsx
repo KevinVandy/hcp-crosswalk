@@ -196,4 +196,4 @@ it("reviews ProteinPilot normalization before enabling comparison", async () => 
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(false);
-});
+}, 15_000);

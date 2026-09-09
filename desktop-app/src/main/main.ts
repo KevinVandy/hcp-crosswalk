@@ -279,6 +279,10 @@ function registerIpc() {
           title: "Choose a Skyline results workbook",
           filters: [{ name: "Excel workbooks", extensions: ["xlsx"] }],
         },
+        "skyline-csv": {
+          title: "Choose a Skyline peptide results CSV",
+          filters: [{ name: "Skyline CSV results", extensions: ["csv"] }],
+        },
         proteinpilot: {
           title: "Choose a ProteinPilot Peptide Summary",
           filters: [

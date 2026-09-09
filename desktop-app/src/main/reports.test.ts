@@ -467,6 +467,75 @@ describe("complete Excel report", () => {
     ).toContain("Minimum confidence (%)");
   });
 
+  it("reports Skyline CSV identification and optional score rules", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hcp-skyline-report-"));
+    directories.push(directory);
+    const destination = join(directory, "skyline-normalization.xlsx");
+    const normalized = project();
+    const sideSummary = (side: "old" | "new") => ({
+      side,
+      resultFileName: `${side}.csv`,
+      fastaFileName: `${side}.fasta`,
+      rowsRead: 20,
+      confidenceAcceptedRows: 18,
+      identifiedAcceptedRows: 18,
+      optionalScoreRejectedRows: 2,
+      shortPeptideRows: 1,
+      acceptedChoRows: 15,
+      reverseDecoyRows: 1,
+      nonFastaRows: 1,
+      mixedAssignmentRows: 0,
+      fastaEntries: 2,
+      fastaChoEntries: 2,
+      sequenceMismatchRows: 0,
+      reviewItemCount: 0,
+    });
+    normalized.normalization = {
+      format: "skyline-csv",
+      settings: {
+        confidenceThreshold: 95,
+        minimumPeptideLength: 6,
+        confidenceInclusive: true,
+        intensityAggregation: "maximum",
+        upstreamFiltered: false,
+        upstreamFilteringNote: "",
+        skylineLibraryProbabilityEnabled: true,
+        skylineLibraryProbabilityOperator: "less-than-or-equal",
+        skylineLibraryProbabilityThreshold: 0.001,
+        skylineLibraryScore1Enabled: false,
+        skylineLibraryScore1Operator: "greater-than-or-equal",
+        skylineLibraryScore1Threshold: 1,
+      },
+      old: sideSummary("old"),
+      new: sideSummary("new"),
+      reviewItems: [],
+      completedAt: "2026-09-09T12:00:00.000Z",
+      decisions: [],
+      oldResultSha256: "old-result",
+      newResultSha256: "new-result",
+      oldFastaSha256: "old-fasta",
+      newFastaSha256: "new-fasta",
+      quantitationStandards: [],
+    };
+
+    await writeComparisonWorkbook(normalized, destination);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(destination);
+    const summary = workbook.getWorksheet("Normalization Summary")!;
+    expect(summary.getCell("B2").value).toBe("Skyline CSV + FASTA");
+    expect(summary.getColumn(1).values).toContain(
+      "Rows with Identified = True",
+    );
+    expect(summary.getColumn(1).values).toContain(
+      "Rows rejected by optional score filters",
+    );
+    const settingsSheet = workbook.getWorksheet("Settings and Provenance")!;
+    expect(settingsSheet.getColumn(1).values).toContain(
+      "Primary peptide acceptance",
+    );
+    expect(settingsSheet.getColumn(2).values).toContain("≤ 0.001");
+  });
+
   it("reports protein exclusions while preserving original-search counts", async () => {
     const directory = await mkdtemp(
       join(tmpdir(), "hcp-report-exclusion-test-"),

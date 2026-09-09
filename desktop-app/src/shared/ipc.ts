@@ -17,7 +17,8 @@ export type WorkbookSelection = {
   size: number;
 };
 
-export type InputFileKind = "skyline" | "proteinpilot" | "fasta";
+export type InputFileKind =
+  "skyline" | "skyline-csv" | "proteinpilot" | "fasta";
 
 export type AnalysisRequest = {
   oldPath: string;
@@ -31,6 +32,7 @@ export type AnalysisRequest = {
 };
 
 export type NormalizationPreviewRequest = {
+  inputFormat?: "proteinpilot" | "skyline-csv";
   oldPath: string;
   newPath: string;
   oldFastaPath: string;

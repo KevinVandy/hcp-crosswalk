@@ -11,6 +11,7 @@ import type {
 import { compareDatabases } from "./analysis";
 import { parseProteinWorkbook } from "./workbook";
 import { parseProteinPilotSide, previewProteinPilotSide } from "./proteinpilot";
+import { parseSkylineCsvSide, previewSkylineCsvSide } from "./skyline-csv";
 
 if (!parentPort) throw new Error("The analysis worker requires a parent port.");
 
@@ -37,11 +38,17 @@ function fileName(path: string) {
 parentPort.on("message", async (request: WorkerRequest) => {
   try {
     if (request.mode === "preview") {
+      const sourceLabel =
+        request.inputFormat === "skyline-csv" ? "Skyline CSV" : "ProteinPilot";
+      const previewSide =
+        request.inputFormat === "skyline-csv"
+          ? previewSkylineCsvSide
+          : previewProteinPilotSide;
       progress(
         request,
         "normalizing",
         10,
-        "Reading ProteinPilot inputs and clean FASTA files",
+        `Reading ${sourceLabel} inputs and clean FASTA files`,
       );
       const [oldResult, newResult, oldFasta, newFasta] = await Promise.all([
         readFile(request.oldPath),
@@ -53,9 +60,9 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request,
         "normalizing",
         45,
-        "Profiling the Old ProteinPilot search",
+        `Profiling the Old ${sourceLabel} search`,
       );
-      const old = previewProteinPilotSide({
+      const old = previewSide({
         side: "old",
         resultBuffer: oldResult,
         resultFileName: fileName(request.oldPath),
@@ -67,9 +74,9 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request,
         "normalizing",
         75,
-        "Profiling the New ProteinPilot search",
+        `Profiling the New ${sourceLabel} search`,
       );
-      const next = previewProteinPilotSide({
+      const next = previewSide({
         side: "new",
         resultBuffer: newResult,
         resultFileName: fileName(request.newPath),
@@ -81,7 +88,10 @@ parentPort.on("message", async (request: WorkerRequest) => {
         type: "preview-complete",
         jobId: request.jobId,
         preview: {
-          format: "proteinpilot",
+          format:
+            request.inputFormat === "skyline-csv"
+              ? "skyline-csv"
+              : "proteinpilot",
           settings: request.settings,
           old: old.summary,
           new: next.summary,
@@ -94,16 +104,27 @@ parentPort.on("message", async (request: WorkerRequest) => {
       process.env.BLAST_BIN_DIR = request.blastBinDirectory;
     }
     progress(request, "reading", 3, "Reading the selected inputs");
-    if (request.inputFormat === "proteinpilot") {
+    if (
+      request.inputFormat === "proteinpilot" ||
+      request.inputFormat === "skyline-csv"
+    ) {
       if (
         !request.oldFastaPath ||
         !request.newFastaPath ||
         !request.normalizationSettings
       ) {
         throw new Error(
-          "ProteinPilot normalization requires Old and New clean FASTA files and normalization settings.",
+          "Normalized import requires Old and New clean FASTA files and normalization settings.",
         );
       }
+      const isSkylineCsv = request.inputFormat === "skyline-csv";
+      const sourceLabel = isSkylineCsv ? "Skyline CSV" : "ProteinPilot";
+      const parseSide = isSkylineCsv
+        ? parseSkylineCsvSide
+        : parseProteinPilotSide;
+      const previewSide = isSkylineCsv
+        ? previewSkylineCsvSide
+        : previewProteinPilotSide;
       const [oldBuffer, newBuffer, oldFasta, newFasta] = await Promise.all([
         readFile(request.oldPath),
         readFile(request.newPath),
@@ -114,9 +135,9 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request,
         "parsing-old",
         12,
-        "Normalizing the Old ProteinPilot search",
+        `Normalizing the Old ${sourceLabel} search`,
       );
-      const old = parseProteinPilotSide({
+      const old = parseSide({
         side: "old",
         resultBuffer: oldBuffer,
         resultFileName: fileName(request.oldPath),
@@ -130,9 +151,9 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request,
         "parsing-new",
         34,
-        "Normalizing the New ProteinPilot search",
+        `Normalizing the New ${sourceLabel} search`,
       );
-      const next = parseProteinPilotSide({
+      const next = parseSide({
         side: "new",
         resultBuffer: newBuffer,
         resultFileName: fileName(request.newPath),
@@ -155,12 +176,12 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request.appVersion,
       );
       project.normalization = {
-        format: "proteinpilot",
+        format: isSkylineCsv ? "skyline-csv" : "proteinpilot",
         settings: request.normalizationSettings,
         old: old.summary,
         new: next.summary,
         reviewItems: [
-          ...previewProteinPilotSide({
+          ...previewSide({
             side: "old",
             resultBuffer: oldBuffer,
             resultFileName: fileName(request.oldPath),
@@ -168,7 +189,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
             fastaFileName: fileName(request.oldFastaPath),
             settings: request.normalizationSettings,
           }).reviewItems,
-          ...previewProteinPilotSide({
+          ...previewSide({
             side: "new",
             resultBuffer: newBuffer,
             resultFileName: fileName(request.newPath),

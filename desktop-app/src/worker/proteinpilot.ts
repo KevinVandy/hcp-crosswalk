@@ -12,7 +12,7 @@ import type {
   ProteinGroup,
 } from "../shared/domain";
 
-type FastaProtein = {
+export type FastaProtein = {
   accession: string;
   identifier: string;
   name: string;
@@ -22,7 +22,7 @@ type FastaProtein = {
   organismId?: string;
 };
 
-type ParsedFasta = {
+export type ParsedFasta = {
   proteins: Map<string, FastaProtein>;
   entries: number;
   choEntries: number;
@@ -81,11 +81,11 @@ const requiredColumns = [
   "Intensity (Peptide)",
 ] as const;
 
-function sha256(buffer: Buffer) {
+export function sha256(buffer: Buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-function stableReviewId(
+export function stableReviewId(
   side: DatabaseSide,
   kind: NormalizationReviewItem["kind"],
   accessionField: string,
@@ -96,7 +96,7 @@ function stableReviewId(
     .slice(0, 16)}`;
 }
 
-function parseFasta(buffer: Buffer): ParsedFasta {
+export function parseFasta(buffer: Buffer): ParsedFasta {
   const proteins = new Map<string, FastaProtein>();
   const warnings: string[] = [];
   let currentHeader = "";
@@ -232,7 +232,7 @@ function parseRows(buffer: Buffer) {
   };
 }
 
-function suggestedReview(
+export function suggestedReview(
   kind: NormalizationReviewItem["kind"],
   accessionField: string,
   names: string,
@@ -298,7 +298,7 @@ function confidencePass(value: number, threshold: number) {
   return value + 1e-6 >= threshold;
 }
 
-function allOccurrences(protein: string, peptide: string) {
+export function allOccurrences(protein: string, peptide: string) {
   const occurrences: NonNullable<PeptideEvidence["occurrences"]> = [];
   let offset = 0;
   while (offset <= protein.length - peptide.length) {
@@ -317,7 +317,7 @@ function allOccurrences(protein: string, peptide: string) {
   return occurrences;
 }
 
-function mean(values: number[]) {
+export function mean(values: number[]) {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
