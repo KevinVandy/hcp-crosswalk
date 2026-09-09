@@ -179,6 +179,8 @@ it("reviews ProteinPilot normalization before enabling comparison", async () => 
   });
   fireEvent.click(screen.getByRole("button", { name: "Review normalization" }));
   expect(await screen.findByText("Flagged protein assignments")).toBeTruthy();
+  expect(screen.getByText("Reported protein name / description")).toBeTruthy();
+  expect(screen.getByText("CHO and mouse keratin")).toBeTruthy();
   expect(
     (
       screen.getByRole("button", {

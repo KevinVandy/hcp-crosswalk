@@ -24,6 +24,7 @@ import {
 type SkylineCsvRow = {
   rowNumber: number;
   accessionField: string;
+  description: string;
   identified: boolean;
   sequence: string;
   modifiedSequence: string;
@@ -154,6 +155,7 @@ function parseRows(buffer: Buffer, settings: NormalizationSettings) {
     rows.push({
       rowNumber: offset + 2,
       accessionField: cell(record, "Protein Accession"),
+      description: cell(record, "Protein Description"),
       identified: identified(cell(record, "Identified")),
       sequence,
       modifiedSequence:
@@ -294,10 +296,10 @@ function createReviewItems(
         side,
         kind: resolved.kind,
         accessionField: row.accessionField,
-        names: "",
+        names: row.description,
         choAccessions: resolved.choAccessions,
         externalAccessions: resolved.externalAccessions,
-        ...suggestedReview(resolved.kind, row.accessionField, ""),
+        ...suggestedReview(resolved.kind, row.accessionField, row.description),
         rows: 0,
         peptides: new Set(),
       };
@@ -475,7 +477,7 @@ export function parseSkylineCsvSide(input: {
           reviewItemId: resolved.id,
           sourceRow: row.rowNumber,
           accessionField: row.accessionField,
-          names: "",
+          names: row.description,
           peptideSequence: row.sequence,
           modifications: row.modifiedSequence,
           identified: row.identified,

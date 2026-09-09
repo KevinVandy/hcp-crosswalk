@@ -883,9 +883,16 @@ function NewComparisonWorkspace({
                               <p className="mt-2 break-all font-mono text-xs">
                                 {item.accessionField}
                               </p>
-                              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                                {item.names}
-                              </p>
+                              {item.names && (
+                                <div className="mt-2">
+                                  <p className="text-[11px] font-medium tracking-wide text-foreground/70 uppercase">
+                                    Reported protein name / description
+                                  </p>
+                                  <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-xs text-foreground/85">
+                                    {item.names}
+                                  </p>
+                                </div>
+                              )}
                               <p className="mt-2 text-xs text-muted-foreground">
                                 {item.rowCount.toLocaleString()} rows ·{" "}
                                 {item.distinctPeptideCount.toLocaleString()}{" "}

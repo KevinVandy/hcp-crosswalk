@@ -36,6 +36,7 @@ const fasta = Buffer.from(
 
 const header = [
   "Protein Accession",
+  "Protein Description",
   "First Position",
   "Last Position",
   "Peptide Sequence",
@@ -49,12 +50,12 @@ const header = [
 const results = Buffer.from(
   [
     header,
-    "CHO1 / CHO2,6,12,PEPTIDE,PEPTIDE,TRUE,100,0.0005,2",
-    "CHO1 / CHO2,6,12,PEPTIDE,PEPTIDE,TRUE,300,0.0002,5",
-    "CHO1,6,12,PEPTIDE,PEPTIDE,FALSE,,0.0001,9",
-    "CHO1 / MOUSE1,6,12,PEPTIDE,PEPTIDE,TRUE,500,0.0001,9",
-    "DECOY_MOUSE2,6,12,PEPTIDE,PEPTIDE,TRUE,700,0.0001,9",
-    "CHO1,6,9,AAAA,AAAA,TRUE,900,0.0001,9",
+    'CHO1 / CHO2,"Primary CHO group, reviewed",6,12,PEPTIDE,PEPTIDE,TRUE,100,0.0005,2',
+    'CHO1 / CHO2,"Primary CHO group, reviewed",6,12,PEPTIDE,PEPTIDE,TRUE,300,0.0002,5',
+    "CHO1,First CHO protein,6,12,PEPTIDE,PEPTIDE,FALSE,,0.0001,9",
+    "CHO1 / MOUSE1,CHO and mouse keratin,6,12,PEPTIDE,PEPTIDE,TRUE,500,0.0001,9",
+    "DECOY_MOUSE2,Reversed mouse protein,6,12,PEPTIDE,PEPTIDE,TRUE,700,0.0001,9",
+    "CHO1,First CHO protein,6,9,AAAA,AAAA,TRUE,900,0.0001,9",
   ].join("\n"),
 );
 
@@ -78,6 +79,9 @@ describe("Skyline CSV + FASTA normalization", () => {
       fastaEntries: 2,
       fastaChoEntries: 2,
     });
+    expect(
+      preview.reviewItems.find((item) => item.kind === "mixed-assignment"),
+    ).toMatchObject({ names: "CHO and mouse keratin" });
 
     const decisions: NormalizationReviewDecision[] = preview.reviewItems.map(
       (item) => ({
@@ -121,6 +125,30 @@ describe("Skyline CSV + FASTA normalization", () => {
       end: 13,
     });
     expect(parsed.database.proteins[1]?.accessions).toEqual(["CHO1"]);
+  });
+
+  it("keeps the pre-v0.6.8 CSV schema compatible when description is absent", () => {
+    const legacyCsv = Buffer.from(
+      [
+        header
+          .split(",")
+          .filter((column) => column !== "Protein Description")
+          .join(","),
+        "MOUSE1,6,12,PEPTIDE,PEPTIDE,TRUE,100,0.0001,9",
+      ].join("\n"),
+    );
+    const preview = previewSkylineCsvSide({
+      side: "old",
+      resultBuffer: legacyCsv,
+      resultFileName: "legacy.csv",
+      fastaBuffer: fasta,
+      fastaFileName: "old.fasta",
+      settings,
+    });
+    expect(preview.reviewItems[0]).toMatchObject({
+      accessionField: "MOUSE1",
+      names: "",
+    });
   });
 
   it("applies optional library-score gates independently after identification", () => {
