@@ -62,6 +62,13 @@ import {
 } from "./reports";
 import { compareDatabases } from "../worker/analysis";
 import { writePdfReport } from "./pdf-report";
+import {
+  alignFastaExplorer,
+  closeFastaExplorerSession,
+  createFastaExplorerSession,
+  findFastaSimilar,
+  searchFastaExplorer,
+} from "./fasta-explorer";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
@@ -439,6 +446,43 @@ function registerIpc() {
     activeAnalysis = undefined;
     return true;
   });
+  ipcMain.handle(
+    ipcChannels.loadFastaExplorer,
+    async (
+      _event,
+      input: { oldPath: string; newPath: string; comparisonId?: string },
+    ) => {
+      if (!input.oldPath || !input.newPath)
+        throw new Error("Choose both Old and New FASTA files.");
+      const loaded = input.comparisonId
+        ? await loadStoredComparison(input.comparisonId)
+        : undefined;
+      const project = loaded?.version === 2 ? loaded : undefined;
+      return createFastaExplorerSession({
+        oldPath: input.oldPath,
+        newPath: input.newPath,
+        project,
+      });
+    },
+  );
+  ipcMain.handle(ipcChannels.searchFastaExplorer, (_event, input) =>
+    searchFastaExplorer(input),
+  );
+  ipcMain.handle(ipcChannels.alignFastaExplorer, (_event, input) =>
+    alignFastaExplorer({
+      ...input,
+      blastBinDirectory: resolveBlastBinDirectory(),
+    }),
+  );
+  ipcMain.handle(ipcChannels.findFastaSimilar, (_event, input) =>
+    findFastaSimilar({
+      ...input,
+      blastBinDirectory: resolveBlastBinDirectory(),
+    }),
+  );
+  ipcMain.handle(ipcChannels.closeFastaExplorer, (_event, sessionId: string) =>
+    closeFastaExplorerSession(sessionId),
+  );
   ipcMain.handle(ipcChannels.listComparisons, () => listStoredComparisons());
   ipcMain.handle(ipcChannels.loadComparison, (_event, comparisonId: string) =>
     loadStoredComparison(comparisonId),

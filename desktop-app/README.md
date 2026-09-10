@@ -2,6 +2,8 @@
 
 The local-first Electron version of HCP Crosswalk. It is an intentional fork of the current web application while the desktop workflow is proven; it does not import code from `../app` or require a web server.
 
+Version 0.7.0 adds a read-only FASTA Explorer. It can compare two FASTA databases without LC-MS inputs, or connect to an open reconciliation project to identify detected accessions and underline detected peptides. Explorer actions remain isolated from reconciliation state and recalculation.
+
 ## Development
 
 ```bash

@@ -103,6 +103,35 @@ const api: DesktopApi = {
     ipcRenderer.on(ipcChannels.newComparison, handler);
     return () => ipcRenderer.removeListener(ipcChannels.newComparison, handler);
   },
+  loadFastaExplorer: (oldPath, newPath, comparisonId) =>
+    ipcRenderer.invoke(ipcChannels.loadFastaExplorer, {
+      oldPath,
+      newPath,
+      comparisonId,
+    }),
+  searchFastaExplorer: (sessionId, query, side, offset, limit) =>
+    ipcRenderer.invoke(ipcChannels.searchFastaExplorer, {
+      sessionId,
+      query,
+      side,
+      offset,
+      limit,
+    }),
+  alignFastaExplorer: (sessionId, left, right) =>
+    ipcRenderer.invoke(ipcChannels.alignFastaExplorer, {
+      sessionId,
+      left,
+      right,
+    }),
+  findFastaSimilar: (sessionId, query, targetSide, limit) =>
+    ipcRenderer.invoke(ipcChannels.findFastaSimilar, {
+      sessionId,
+      query,
+      targetSide,
+      limit,
+    }),
+  closeFastaExplorer: (sessionId) =>
+    ipcRenderer.invoke(ipcChannels.closeFastaExplorer, sessionId),
 };
 
 contextBridge.exposeInMainWorld("hcpCrosswalk", api);

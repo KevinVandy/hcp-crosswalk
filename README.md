@@ -91,6 +91,15 @@ pnpm dev:web
 
 Those commands are monorepo-root scripts. From inside `desktop-app/`, use either `pnpm dev` or the equivalent `pnpm dev:desktop` alias.
 
+## FASTA Explorer (v0.7.0)
+
+FASTA Explorer is a read-only database investigation module with two workflows:
+
+- **Standalone theoretical FASTA Compare:** open FASTA Explorer and load any Old and New protein FASTA files. No LC-MS result files or reconciliation project are required. Search both databases by accession, identifier, protein name, or any FASTA-header text; page through matching entries; find similar sequences in the opposite database; place any two proteins in the comparison tray; and run a pairwise alignment.
+- **Project-connected exploration:** open a saved reconciliation project and then select FASTA Explorer. Load the project's Old and New FASTA files. Search results matching an accession detected in that project are marked as detected, and their detected peptide sequences are underlined in pairwise alignments.
+
+FASTA Explorer sessions are held only in memory. Searches and alignments do not create candidate pairs, change equivalence decisions, alter unique-protein classifications, save data into the reconciliation project, or trigger reconciliation recalculation. Similarity search uses one BLAST thread by default and runs only when explicitly requested.
+
 ## Input normalization
 
 New comparisons support three independent input adapters:

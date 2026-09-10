@@ -92,6 +92,62 @@ export type PdfReportRequest = {
 };
 export type TableExportFormat = "xlsx" | "csv" | "pdf";
 
+export type FastaExplorerSide = "old" | "new";
+
+export type FastaExplorerEntry = {
+  side: FastaExplorerSide;
+  accession: string;
+  identifier: string;
+  name: string;
+  description: string;
+  organismId?: string;
+  length: number;
+  detected: boolean;
+  detectedPeptides: string[];
+  similarity?: {
+    identity: number;
+    queryCoverage: number;
+    eValue: number;
+    bitScore: number;
+  };
+};
+
+export type FastaExplorerSession = {
+  id: string;
+  oldFileName: string;
+  newFileName: string;
+  oldEntries: number;
+  newEntries: number;
+  oldWarnings: string[];
+  newWarnings: string[];
+  projectConnected: boolean;
+};
+
+export type FastaExplorerSearchResponse = {
+  total: number;
+  offset: number;
+  entries: FastaExplorerEntry[];
+};
+
+export type FastaExplorerAlignment = {
+  left: FastaExplorerEntry;
+  right: FastaExplorerEntry;
+  identity: number;
+  positiveSimilarity: number;
+  leftCoverage: number;
+  rightCoverage: number;
+  eValue: number;
+  bitScore: number;
+  hsps: Array<{
+    leftStart: number;
+    leftEnd: number;
+    rightStart: number;
+    rightEnd: number;
+    leftAligned: string;
+    rightAligned: string;
+  }>;
+};
+
 export type DesktopApi = {
   selectWorkbook: () => Promise<WorkbookSelection | undefined>;
   selectInputFile: (
@@ -172,6 +228,30 @@ export type DesktopApi = {
   restartToUpdate: () => Promise<UpdateActionResponse>;
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void;
   onNewComparison: (listener: () => void) => () => void;
+  loadFastaExplorer: (
+    oldPath: string,
+    newPath: string,
+    comparisonId?: string,
+  ) => Promise<FastaExplorerSession>;
+  searchFastaExplorer: (
+    sessionId: string,
+    query: string,
+    side: "old" | "new" | "both",
+    offset?: number,
+    limit?: number,
+  ) => Promise<FastaExplorerSearchResponse>;
+  alignFastaExplorer: (
+    sessionId: string,
+    left: { side: FastaExplorerSide; accession: string },
+    right: { side: FastaExplorerSide; accession: string },
+  ) => Promise<FastaExplorerAlignment>;
+  findFastaSimilar: (
+    sessionId: string,
+    query: { side: FastaExplorerSide; accession: string },
+    targetSide: FastaExplorerSide,
+    limit?: number,
+  ) => Promise<FastaExplorerEntry[]>;
+  closeFastaExplorer: (sessionId: string) => Promise<void>;
 };
 
 export const ipcChannels = {
@@ -205,6 +285,11 @@ export const ipcChannels = {
   checkForUpdates: "updates:check",
   restartToUpdate: "updates:restart",
   newComparison: "app:new-comparison",
+  loadFastaExplorer: "fasta-explorer:load",
+  searchFastaExplorer: "fasta-explorer:search",
+  alignFastaExplorer: "fasta-explorer:align",
+  findFastaSimilar: "fasta-explorer:similar",
+  closeFastaExplorer: "fasta-explorer:close",
 } as const;
 
 export type WorkerAnalysisRequest = AnalysisRequest & {

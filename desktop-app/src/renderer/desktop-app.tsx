@@ -6,6 +6,7 @@ import {
   Clock3,
   Cpu,
   Database,
+  Dna,
   FileJson,
   FileSpreadsheet,
   FolderOpen,
@@ -25,6 +26,7 @@ import { DesktopUpdateButton } from "@/components/desktop-update-button";
 import { DisplaySettings } from "@/components/display-settings";
 import { ModeToggle } from "@/components/mode-toggle";
 import { ProteinDashboard } from "@/components/protein-dashboard";
+import { FastaExplorer } from "@/components/fasta-explorer";
 import { TruncatedText } from "@/components/truncated-text";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -1155,6 +1157,9 @@ export function DesktopApp() {
   );
   const [exporting, setExporting] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [workspace, setWorkspace] = useState<"comparison" | "fasta-explorer">(
+    "comparison",
+  );
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -1176,6 +1181,7 @@ export function DesktopApp() {
         setProject(loaded);
       }
       setActiveId(comparisonId);
+      setWorkspace("comparison");
       window.location.hash = `/comparisons/${comparisonId}`;
       setSaveState("saved");
     } catch (caught) {
@@ -1191,6 +1197,7 @@ export function DesktopApp() {
     setProject(undefined);
     setLegacyProject(undefined);
     setLoadError(undefined);
+    setWorkspace("comparison");
     window.location.hash = "/new";
   }, []);
 
@@ -1484,6 +1491,13 @@ export function DesktopApp() {
             <Button className="w-full justify-start" onClick={newComparison}>
               <Plus /> New comparison
             </Button>
+            <Button
+              className="mt-2 w-full justify-start"
+              variant={workspace === "fasta-explorer" ? "secondary" : "outline"}
+              onClick={() => setWorkspace("fasta-explorer")}
+            >
+              <Dna /> FASTA Explorer
+            </Button>
           </div>
           <div className="px-3 pb-2 text-[0.68rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
             Recent comparisons
@@ -1579,13 +1593,15 @@ export function DesktopApp() {
             <div className="min-w-0">
               <TruncatedText
                 text={
-                  project
-                    ? `${project.oldDatabase.summary.fileName} ↔ ${project.newDatabase.summary.fileName}`
-                    : "Comparison workspace"
+                  workspace === "fasta-explorer"
+                    ? "FASTA Explorer"
+                    : project
+                      ? `${project.oldDatabase.summary.fileName} ↔ ${project.newDatabase.summary.fileName}`
+                      : "Comparison workspace"
                 }
                 className="text-sm font-medium"
               />
-              {project && (
+              {project && workspace === "comparison" && (
                 <p className="text-[0.68rem] text-muted-foreground">
                   {project.rows
                     .filter((row) => row.active !== false)
@@ -1597,7 +1613,7 @@ export function DesktopApp() {
           </div>
           <div className="no-drag flex items-center gap-2">
             <DesktopUpdateButton />
-            {project && (
+            {project && workspace === "comparison" && (
               <>
                 <Badge variant="outline" className="hidden lg:flex">
                   {saveState === "saving" ? (
@@ -1644,7 +1660,9 @@ export function DesktopApp() {
         </header>
 
         <div className="min-h-0 flex-1 overflow-auto bg-muted/20">
-          {loading ? (
+          {workspace === "fasta-explorer" ? (
+            <FastaExplorer comparisonId={activeId} />
+          ) : loading ? (
             <div className="grid h-full place-items-center">
               <div className="flex items-center gap-3 text-sm text-muted-foreground">
                 <LoaderCircle className="size-5 animate-spin" /> Loading
