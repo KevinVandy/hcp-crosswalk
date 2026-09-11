@@ -450,7 +450,12 @@ function registerIpc() {
     ipcChannels.loadFastaExplorer,
     async (
       _event,
-      input: { oldPath: string; newPath: string; comparisonId?: string },
+      input: {
+        oldPath: string;
+        newPath: string;
+        comparisonId?: string;
+        labels?: { old: string; new: string };
+      },
     ) => {
       if (!input.oldPath || !input.newPath)
         throw new Error("Choose both Old and New FASTA files.");
@@ -462,6 +467,7 @@ function registerIpc() {
         oldPath: input.oldPath,
         newPath: input.newPath,
         project,
+        labels: input.labels,
       });
     },
   );

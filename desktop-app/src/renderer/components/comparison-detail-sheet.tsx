@@ -230,6 +230,7 @@ export function ComparisonDetailSheet({
   alignmentRescue,
   onAlignmentRescue,
   onPreferredAlignment,
+  databaseLabels = { old: "Old", new: "New" },
 }: {
   row?: ComparisonRow;
   allRows?: ComparisonRow[];
@@ -247,6 +248,7 @@ export function ComparisonDetailSheet({
   alignmentRescue?: PairAlignmentRescue;
   onAlignmentRescue?: (pairId: string) => Promise<void>;
   onPreferredAlignment?: (pairId: string, resultId: string) => Promise<void>;
+  databaseLabels?: { old: string; new: string };
 }) {
   const [draftNote, setDraftNote] = useState("");
   const [draftDisposition, setDraftDisposition] = useState<PairDisposition>(
@@ -355,17 +357,22 @@ export function ComparisonDetailSheet({
               <SheetHeader className="border-b px-6 py-5 pr-14">
                 <div className="flex flex-wrap items-center gap-2">
                   <ClassificationBadge row={row} />
-                  <Badge variant="secondary">Old reference</Badge>
-                  <Badge variant="outline">New candidate</Badge>
+                  <Badge variant="secondary">
+                    {databaseLabels.old} reference
+                  </Badge>
+                  <Badge variant="outline">
+                    {databaseLabels.new} candidate
+                  </Badge>
                 </div>
                 <SheetTitle className="mt-2">Protein comparison</SheetTitle>
                 <SheetDescription>
-                  Old and New records are shown independently even when their
-                  complete amino-acid sequences are identical.
+                  {databaseLabels.old} and {databaseLabels.new} records are
+                  shown independently even when their complete amino-acid
+                  sequences are identical.
                 </SheetDescription>
                 <div className="grid gap-3 pt-3 md:grid-cols-2">
                   <ProteinRecordCard
-                    label="Old database"
+                    label={`${databaseLabels.old} database`}
                     protein={sides.oldProtein}
                     tone="old"
                     onExclude={
@@ -383,7 +390,7 @@ export function ComparisonDetailSheet({
                     }
                   />
                   <ProteinRecordCard
-                    label="New database"
+                    label={`${databaseLabels.new} database`}
                     protein={sides.newProtein}
                     tone="new"
                     onExclude={
@@ -730,11 +737,11 @@ export function ComparisonDetailSheet({
                     <TabsContent value="metadata" className="space-y-4 pt-4">
                       <div className="grid gap-4 md:grid-cols-2">
                         <MetadataCard
-                          label="Old database record"
+                          label={`${databaseLabels.old} database record`}
                           protein={sides.oldProtein}
                         />
                         <MetadataCard
-                          label="New database record"
+                          label={`${databaseLabels.new} database record`}
                           protein={sides.newProtein}
                         />
                       </div>

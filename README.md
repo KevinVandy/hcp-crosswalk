@@ -100,6 +100,12 @@ FASTA Explorer is a read-only database investigation module with two workflows:
 
 FASTA Explorer sessions are held only in memory. Searches and alignments do not create candidate pairs, change equivalence decisions, alter unique-protein classifications, save data into the reconciliation project, or trigger reconciliation recalculation. Similarity search uses one BLAST thread by default and runs only when explicitly requested.
 
+### v0.7.1 display and naming update
+
+FASTA Explorer pairwise alignments now show the complete sequences. BLAST HSPs remain the anchors and continue to supply the reported identity, similarity, coverage, E-value, and bit-score statistics; a display-only refinement fills in N-terminal, C-terminal, and intervening regions so residues outside the HSPs remain visible. Exact residues use lines, substitutions use dots, gaps are explicit, and project-connected detected peptides remain underlined.
+
+Both new Crosswalk projects and standalone FASTA Explorer sessions accept short, editable database nicknames. The application suggests labels from selected filenames, saves Crosswalk labels in the project, and falls back to `Old` and `New` for existing projects that do not contain labels.
+
 ## Input normalization
 
 New comparisons support three independent input adapters:

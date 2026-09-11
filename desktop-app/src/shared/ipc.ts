@@ -29,7 +29,10 @@ export type AnalysisRequest = {
   newFastaPath?: string;
   normalizationSettings?: NormalizationSettings;
   normalizationDecisions?: NormalizationReviewDecision[];
+  databaseLabels?: DatabaseLabels;
 };
+
+export type DatabaseLabels = { old: string; new: string };
 
 export type NormalizationPreviewRequest = {
   inputFormat?: "proteinpilot" | "skyline-csv";
@@ -121,6 +124,7 @@ export type FastaExplorerSession = {
   oldWarnings: string[];
   newWarnings: string[];
   projectConnected: boolean;
+  labels: DatabaseLabels;
 };
 
 export type FastaExplorerSearchResponse = {
@@ -138,6 +142,11 @@ export type FastaExplorerAlignment = {
   rightCoverage: number;
   eValue: number;
   bitScore: number;
+  fullLength: {
+    leftAligned: string;
+    rightAligned: string;
+    warnings: string[];
+  };
   hsps: Array<{
     leftStart: number;
     leftEnd: number;
@@ -232,6 +241,7 @@ export type DesktopApi = {
     oldPath: string,
     newPath: string,
     comparisonId?: string,
+    labels?: DatabaseLabels,
   ) => Promise<FastaExplorerSession>;
   searchFastaExplorer: (
     sessionId: string,

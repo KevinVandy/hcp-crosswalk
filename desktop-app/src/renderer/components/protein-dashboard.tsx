@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/chart";
 import type { ChartConfig } from "@/components/ui/chart";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -74,6 +75,10 @@ import {
   restoreExclusion,
 } from "@shared/exclusions";
 import type { TableExportFormat } from "@shared/ipc";
+import {
+  cleanDatabaseLabel,
+  projectDatabaseLabels,
+} from "@shared/database-labels";
 
 const proteinChartConfig = {
   value: { label: "Protein groups", color: "var(--chart-2)" },
@@ -341,6 +346,16 @@ export function ProteinDashboard({
     query: string;
   }>();
   const comparisonTableRef = useRef<HTMLDivElement>(null);
+  const databaseLabels = projectDatabaseLabels(project);
+  const [labelDraft, setLabelDraft] = useState(databaseLabels);
+  useEffect(
+    () => setLabelDraft(databaseLabels),
+    [
+      project.createdAt,
+      project.databaseLabels?.old,
+      project.databaseLabels?.new,
+    ],
+  );
   const activeRows = activeComparisonRows(project);
   const selected = activeRows.find((row) => row.id === selectedId);
   const effectiveCache = useRef<
@@ -382,12 +397,12 @@ export function ProteinDashboard({
     initializeProjectReconciliation(project).reconciliation!;
   const includedProteinData = [
     {
-      label: "Old search",
+      label: databaseLabels.old,
       value: effective.oldDatabase.proteins.length,
       fill: "#64748b",
     },
     {
-      label: "New search",
+      label: databaseLabels.new,
       value: effective.newDatabase.proteins.length,
       fill: "#0ea5e9",
     },
@@ -399,13 +414,13 @@ export function ProteinDashboard({
   );
   const partitionData = [
     {
-      label: "Old search",
+      label: databaseLabels.old,
       exact: groupPartition.old.exactCounterpart,
       withoutExact: groupPartition.old.noExactCounterpart,
       total: groupPartition.old.total,
     },
     {
-      label: "New search",
+      label: databaseLabels.new,
       exact: groupPartition.new.exactCounterpart,
       withoutExact: groupPartition.new.noExactCounterpart,
       total: groupPartition.new.total,
@@ -437,22 +452,22 @@ export function ProteinDashboard({
   );
   const peptideSummaryData = [
     {
-      label: "Old total",
+      label: `${databaseLabels.old} total`,
       value: peptideSummary.oldTotal,
       fill: "#64748b",
     },
     {
-      label: "New total",
+      label: `${databaseLabels.new} total`,
       value: peptideSummary.newTotal,
       fill: "#0ea5e9",
     },
     {
-      label: "Old unique",
+      label: `${databaseLabels.old} unique`,
       value: peptideSummary.oldUnique,
       fill: "#d97706",
     },
     {
-      label: "New unique",
+      label: `${databaseLabels.new} unique`,
       value: peptideSummary.newUnique,
       fill: "#8b5cf6",
     },
@@ -672,6 +687,58 @@ export function ProteinDashboard({
             </Button>
           </AlertDescription>
         </Alert>
+      )}
+
+      {!legacyReadOnly && (
+        <Card className="mb-5 gap-3">
+          <CardContent className="flex flex-col gap-3 pt-5 lg:flex-row lg:items-end">
+            <div className="grid flex-1 gap-3 sm:grid-cols-2">
+              <label className="space-y-1.5 text-xs font-medium">
+                First database nickname
+                <Input
+                  aria-label="Current first database nickname"
+                  maxLength={32}
+                  value={labelDraft.old}
+                  onChange={(event) =>
+                    setLabelDraft((current) => ({
+                      ...current,
+                      old: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <label className="space-y-1.5 text-xs font-medium">
+                Second database nickname
+                <Input
+                  aria-label="Current second database nickname"
+                  maxLength={32}
+                  value={labelDraft.new}
+                  onChange={(event) =>
+                    setLabelDraft((current) => ({
+                      ...current,
+                      new: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                onProjectChange({
+                  ...project,
+                  databaseLabels: {
+                    old: cleanDatabaseLabel(labelDraft.old, "Old"),
+                    new: cleanDatabaseLabel(labelDraft.new, "New"),
+                  },
+                })
+              }
+            >
+              Save nicknames
+            </Button>
+          </CardContent>
+        </Card>
       )}
 
       <Card
@@ -947,20 +1014,22 @@ export function ProteinDashboard({
               <p>
                 Eligible source groups with ≥1 qualifying peptide:{" "}
                 {project.oldDatabase.summary.proteinsBeforeFilter.toLocaleString()}{" "}
-                Old ·{" "}
+                {databaseLabels.old} ·{" "}
                 {project.newDatabase.summary.proteinsBeforeFilter.toLocaleString()}{" "}
-                New
+                {databaseLabels.new}
               </p>
               <p>
                 Removed by the minimum {project.settings.minimumPeptides}{" "}
                 distinct-peptide rule: {oldRemovedByMinimum.toLocaleString()}{" "}
-                Old · {newRemovedByMinimum.toLocaleString()} New
+                {databaseLabels.old} · {newRemovedByMinimum.toLocaleString()}{" "}
+                {databaseLabels.new}
               </p>
               {(oldAnalystExcluded > 0 || newAnalystExcluded > 0) && (
                 <p>
                   Currently removed by analyst exclusions or resulting evidence
-                  changes: {oldAnalystExcluded.toLocaleString()} Old ·{" "}
-                  {newAnalystExcluded.toLocaleString()} New
+                  changes: {oldAnalystExcluded.toLocaleString()}{" "}
+                  {databaseLabels.old} · {newAnalystExcluded.toLocaleString()}{" "}
+                  {databaseLabels.new}
                 </p>
               )}
             </div>
@@ -1021,15 +1090,19 @@ export function ProteinDashboard({
                 <HelpLabel tooltip="A protein group whose representative complete amino-acid sequence has at least one exact counterpart in the other search. Each Old and New group is counted once, even in a many-to-many exact relationship.">
                   Exact counterpart
                 </HelpLabel>
-                : {groupPartition.old.exactCounterpart.toLocaleString()} Old ·{" "}
-                {groupPartition.new.exactCounterpart.toLocaleString()} New
+                : {groupPartition.old.exactCounterpart.toLocaleString()}{" "}
+                {databaseLabels.old} ·{" "}
+                {groupPartition.new.exactCounterpart.toLocaleString()}{" "}
+                {databaseLabels.new}
               </p>
               <p>
                 <HelpLabel tooltip="No identical representative full-length sequence was detected in the other search. The group can still map to a similar candidate through shared-peptide or sequence evidence.">
                   No exact counterpart
                 </HelpLabel>
-                : {groupPartition.old.noExactCounterpart.toLocaleString()} Old ·{" "}
-                {groupPartition.new.noExactCounterpart.toLocaleString()} New
+                : {groupPartition.old.noExactCounterpart.toLocaleString()}{" "}
+                {databaseLabels.old} ·{" "}
+                {groupPartition.new.noExactCounterpart.toLocaleString()}{" "}
+                {databaseLabels.new}
               </p>
             </div>
           </CardContent>
@@ -1082,16 +1155,16 @@ export function ProteinDashboard({
             </ChartContainer>
             <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
               <HelpLabel tooltip="The number of distinct unmodified peptide sequences identified in the Old database search across all retained proteins. Repeated assignment of the same sequence to multiple proteins does not increase this count.">
-                Old total
+                {databaseLabels.old} total
               </HelpLabel>
               <HelpLabel tooltip="The number of distinct unmodified peptide sequences identified in the New database search across all retained proteins. This reflects observed MS evidence rather than every theoretical peptide in the FASTA database.">
-                New total
+                {databaseLabels.new} total
               </HelpLabel>
               <HelpLabel tooltip="Distinct peptide sequences detected in the Old search but nowhere in the New search. This is peptide-level uniqueness and does not by itself establish that the parent protein is unique.">
-                Old unique
+                {databaseLabels.old} unique
               </HelpLabel>
               <HelpLabel tooltip="Distinct peptide sequences detected in the New search but nowhere in the Old search. Database assignment and protein grouping can change even when related protein evidence exists on the Old side.">
-                New unique
+                {databaseLabels.new} unique
               </HelpLabel>
             </div>
           </CardContent>
@@ -1162,6 +1235,7 @@ export function ProteinDashboard({
         }
         onAlignmentRescue={legacyReadOnly ? undefined : onAlignmentRescue}
         onPreferredAlignment={legacyReadOnly ? undefined : onPreferredAlignment}
+        databaseLabels={databaseLabels}
       />
     </main>
   );

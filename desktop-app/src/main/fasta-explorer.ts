@@ -18,6 +18,7 @@ import {
   parseFasta,
 } from "../worker/proteinpilot";
 import { runSensitivePairAlignment } from "../worker/blast";
+import { buildFullLengthBlastAlignment } from "../shared/refined-alignment";
 
 type DetectedEvidence = Map<string, string[]>;
 type InternalSession = {
@@ -114,6 +115,7 @@ export async function createFastaExplorerSession(input: {
   oldPath: string;
   newPath: string;
   project?: ComparisonProject;
+  labels?: { old: string; new: string };
 }): Promise<FastaExplorerSession> {
   const [oldBuffer, newBuffer] = await Promise.all([
     readFile(input.oldPath),
@@ -129,6 +131,8 @@ export async function createFastaExplorerSession(input: {
     oldWarnings: old.warnings,
     newWarnings: newest.warnings,
     projectConnected: Boolean(input.project),
+    labels: input.labels ??
+      input.project?.databaseLabels ?? { old: "Old", new: "New" },
   };
   sessions.set(summary.id, {
     summary,
@@ -195,6 +199,13 @@ export async function alignFastaExplorer(input: {
     asProteinGroup(left, "old"),
     asProteinGroup(right, "new"),
   );
+  const fullLength = buildFullLengthBlastAlignment(
+    left.sequence,
+    right.sequence,
+    result.metrics.hsps.filter((hsp) =>
+      result.metrics.selectedHspIds.includes(hsp.id),
+    ),
+  );
   return {
     left: publicEntry(session, input.left.side, left),
     right: publicEntry(session, input.right.side, right),
@@ -204,6 +215,11 @@ export async function alignFastaExplorer(input: {
     rightCoverage: result.metrics.newCoverage,
     eValue: result.metrics.eValue,
     bitScore: result.metrics.bitScore,
+    fullLength: {
+      leftAligned: fullLength.oldAligned,
+      rightAligned: fullLength.newAligned,
+      warnings: fullLength.warnings,
+    },
     hsps: result.metrics.hsps
       .filter((hsp) => result.metrics.selectedHspIds.includes(hsp.id))
       .map((hsp) => ({

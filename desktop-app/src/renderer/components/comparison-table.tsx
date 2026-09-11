@@ -133,6 +133,7 @@ import type {
 } from "@/lib/domain";
 import type { ReviewStatus } from "@/lib/domain";
 import type { TableExportFormat } from "@shared/ipc";
+import { projectDatabaseLabels } from "@shared/database-labels";
 import { initializeProjectReconciliation } from "@shared/reconciliation";
 import type { SimilarityBucket } from "@/lib/similarity-buckets";
 
@@ -1549,6 +1550,7 @@ export function ComparisonTable({
   filterNeedsReconciliationRequest?: number;
   focusProteinRequest?: { token: number; query: string };
 }) {
+  const databaseLabels = projectDatabaseLabels(project);
   const [sequenceRow, setSequenceRow] = useState<ComparisonRow>();
   const [exportFormat, setExportFormat] = useState<TableExportFormat>("xlsx");
   const reconciliationProteins = useMemo(
@@ -1769,7 +1771,7 @@ export function ComparisonTable({
               <Input
                 value={String(table.state.globalFilter ?? "")}
                 onChange={(event) => table.setGlobalFilter(event.target.value)}
-                placeholder="Search Old or New protein"
+                placeholder={`Search ${databaseLabels.old} or ${databaseLabels.new} protein`}
                 aria-label="Search protein comparisons"
                 className="w-full pr-8 pl-8 sm:w-80"
               />
@@ -1838,12 +1840,12 @@ export function ComparisonTable({
             <FacetedColumnFilter
               table={table}
               column={table.getColumn("oldProtein")!}
-              label="Old protein"
+              label={`${databaseLabels.old} protein`}
             />
             <FacetedColumnFilter
               table={table}
               column={table.getColumn("newProtein")!}
-              label="New protein"
+              label={`${databaseLabels.new} protein`}
             />
             <MinimumSharedPeptidesFilter
               table={table}
@@ -1968,7 +1970,13 @@ export function ComparisonTable({
                             }
                           >
                             <HelpLabel tooltip={headerTooltips[header.id]}>
-                              <table.FlexRender header={header} />
+                              {header.id === "oldProtein" ? (
+                                `${databaseLabels.old} protein`
+                              ) : header.id === "newProtein" ? (
+                                `${databaseLabels.new} protein`
+                              ) : (
+                                <table.FlexRender header={header} />
+                              )}
                             </HelpLabel>
                             {header.column.getIsSorted() === "asc" ? (
                               <ArrowUp />
@@ -1986,7 +1994,13 @@ export function ComparisonTable({
                           </Button>
                         ) : (
                           <HelpLabel tooltip={headerTooltips[header.id]}>
-                            <table.FlexRender header={header} />
+                            {header.id === "oldProtein" ? (
+                              `${databaseLabels.old} protein`
+                            ) : header.id === "newProtein" ? (
+                              `${databaseLabels.new} protein`
+                            ) : (
+                              <table.FlexRender header={header} />
+                            )}
                           </HelpLabel>
                         )}
                         {header.column.getIsGrouped() && (

@@ -175,6 +175,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request.settings,
         request.appVersion,
       );
+      project.databaseLabels = request.databaseLabels;
       project.normalization = {
         format: isSkylineCsv ? "skyline-csv" : "proteinpilot",
         settings: request.normalizationSettings,
@@ -258,6 +259,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
       request.settings,
       request.appVersion,
     );
+    project.databaseLabels = request.databaseLabels;
     post({ type: "complete", jobId: request.jobId, project });
   } catch (error) {
     post({

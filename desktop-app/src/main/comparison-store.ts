@@ -94,6 +94,7 @@ function projectSummary(
     updatedAt,
     oldFileName: project.oldDatabase.summary.fileName,
     newFileName: project.newDatabase.summary.fileName,
+    databaseLabels: project.version === 2 ? project.databaseLabels : undefined,
     engineName: project.engine.name,
     projectVersion: project.version,
     legacy: project.version === 1,

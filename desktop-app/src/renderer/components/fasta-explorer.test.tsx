@@ -30,6 +30,7 @@ it("loads and searches two FASTA files in standalone mode", async () => {
       oldWarnings: [],
       newWarnings: [],
       projectConnected: false,
+      labels: { old: "Old DB", new: "New DB" },
     })),
     searchFastaExplorer: vi.fn(async () => ({
       total: 1,
@@ -72,5 +73,6 @@ it("loads and searches two FASTA files in standalone mode", async () => {
     "C:\\old.fasta",
     "C:\\new.fasta",
     undefined,
+    { old: "old", new: "new" },
   );
 });

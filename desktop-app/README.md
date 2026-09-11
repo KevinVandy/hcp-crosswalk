@@ -4,6 +4,8 @@ The local-first Electron version of HCP Crosswalk. It is an intentional fork of 
 
 Version 0.7.0 adds a read-only FASTA Explorer. It can compare two FASTA databases without LC-MS inputs, or connect to an open reconciliation project to identify detected accessions and underline detected peptides. Explorer actions remain isolated from reconciliation state and recalculation.
 
+Version 0.7.1 expands FASTA Explorer alignments to a complete-sequence, BLAST-anchored display and adds editable, filename-suggested database nicknames to both FASTA Explorer and new Crosswalk projects. Projects saved before v0.7.1 retain the `Old` and `New` fallback labels.
+
 ## Development
 
 ```bash

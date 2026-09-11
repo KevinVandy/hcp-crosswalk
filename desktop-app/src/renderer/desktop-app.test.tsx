@@ -167,8 +167,8 @@ it("reviews ProteinPilot normalization before enabling comparison", async () => 
   for (const label of [
     "Old database search",
     "New database search",
-    "Old clean CHO FASTA",
-    "New clean CHO FASTA",
+    "old clean CHO FASTA",
+    "new clean CHO FASTA",
   ]) {
     fireEvent.click(screen.getByText(label).closest("button")!);
     await waitFor(() => expect(api.selectInputFile).toHaveBeenCalled());

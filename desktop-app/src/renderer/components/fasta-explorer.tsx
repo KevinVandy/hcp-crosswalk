@@ -29,6 +29,10 @@ import type {
   FastaExplorerSession,
   WorkbookSelection,
 } from "@shared/ipc";
+import {
+  cleanDatabaseLabel,
+  suggestDatabaseLabel,
+} from "@shared/database-labels";
 
 type Selection = Pick<
   FastaExplorerEntry,
@@ -68,12 +72,14 @@ function EntryRow({
   onSelect,
   onSimilar,
   busy,
+  labels,
 }: {
   entry: FastaExplorerEntry;
   selected: boolean;
   onSelect: () => void;
   onSimilar: () => void;
   busy: boolean;
+  labels: { old: string; new: string };
 }) {
   return (
     <div className="grid grid-cols-[minmax(7rem,0.7fr)_minmax(12rem,2fr)_auto] items-start gap-3 border-b px-3 py-2.5 text-xs last:border-b-0">
@@ -89,9 +95,7 @@ function EntryRow({
           {entry.description}
         </p>
         <div className="mt-1.5 flex gap-1.5">
-          <Badge variant="outline">
-            {entry.side === "old" ? "Old" : "New"}
-          </Badge>
+          <Badge variant="outline">{labels[entry.side]}</Badge>
           {entry.detected && (
             <Badge className="bg-emerald-700 text-white">
               Detected · {entry.detectedPeptides.length} peptides
@@ -126,15 +130,14 @@ function EntryRow({
   );
 }
 
-function peptidePositions(aligned: string, start: number, peptides: string[]) {
-  const ungapped = aligned.replaceAll("-", "");
+function peptidePositions(sequence: string, peptides: string[]) {
   const covered = new Set<number>();
   for (const peptide of peptides) {
-    let found = ungapped.indexOf(peptide);
+    let found = sequence.indexOf(peptide);
     while (found >= 0) {
       for (let index = found; index < found + peptide.length; index += 1)
-        covered.add(index + start);
-      found = ungapped.indexOf(peptide, found + 1);
+        covered.add(index + 1);
+      found = sequence.indexOf(peptide, found + 1);
     }
   }
   return covered;
@@ -143,16 +146,12 @@ function peptidePositions(aligned: string, start: number, peptides: string[]) {
 function SequenceLine({
   sequence,
   start,
-  peptides,
+  covered,
 }: {
   sequence: string;
   start: number;
-  peptides: string[];
+  covered: Set<number>;
 }) {
-  const covered = useMemo(
-    () => peptidePositions(sequence, start, peptides),
-    [sequence, start, peptides],
-  );
   let position = start;
   return (
     <span className="whitespace-pre font-mono">
@@ -175,7 +174,85 @@ function SequenceLine({
   );
 }
 
-function AlignmentView({ alignment }: { alignment: FastaExplorerAlignment }) {
+function AlignmentView({
+  alignment,
+  labels,
+}: {
+  alignment: FastaExplorerAlignment;
+  labels: { old: string; new: string };
+}) {
+  const width = 72;
+  const leftFullSequence = alignment.fullLength.leftAligned.replaceAll("-", "");
+  const rightFullSequence = alignment.fullLength.rightAligned.replaceAll(
+    "-",
+    "",
+  );
+  const leftCovered = useMemo(
+    () => peptidePositions(leftFullSequence, alignment.left.detectedPeptides),
+    [leftFullSequence, alignment.left.detectedPeptides],
+  );
+  const rightCovered = useMemo(
+    () => peptidePositions(rightFullSequence, alignment.right.detectedPeptides),
+    [rightFullSequence, alignment.right.detectedPeptides],
+  );
+  const chunks = [];
+  for (
+    let offset = 0;
+    offset < alignment.fullLength.leftAligned.length;
+    offset += width
+  ) {
+    const left = alignment.fullLength.leftAligned.slice(offset, offset + width);
+    const right = alignment.fullLength.rightAligned.slice(
+      offset,
+      offset + width,
+    );
+    const leftStart =
+      alignment.fullLength.leftAligned.slice(0, offset).replaceAll("-", "")
+        .length + 1;
+    const rightStart =
+      alignment.fullLength.rightAligned.slice(0, offset).replaceAll("-", "")
+        .length + 1;
+    const marks = [...left]
+      .map((residue, index) =>
+        residue === right[index] && residue !== "-"
+          ? "|"
+          : residue !== "-" && right[index] !== "-"
+            ? "."
+            : " ",
+      )
+      .join("");
+    chunks.push(
+      <div
+        key={offset}
+        className="mb-4 min-w-max font-mono text-[12px] leading-5"
+      >
+        <div className="grid grid-cols-[8rem_auto] gap-2">
+          <span className="truncate text-muted-foreground">
+            {labels[alignment.left.side]} {leftStart}
+          </span>
+          <SequenceLine
+            sequence={left}
+            start={leftStart}
+            covered={leftCovered}
+          />
+        </div>
+        <div className="grid grid-cols-[8rem_auto] gap-2">
+          <span />
+          <span className="whitespace-pre text-foreground/70">{marks}</span>
+        </div>
+        <div className="grid grid-cols-[8rem_auto] gap-2">
+          <span className="truncate text-muted-foreground">
+            {labels[alignment.right.side]} {rightStart}
+          </span>
+          <SequenceLine
+            sequence={right}
+            start={rightStart}
+            covered={rightCovered}
+          />
+        </div>
+      </div>,
+    );
+  }
   return (
     <Card>
       <CardHeader>
@@ -183,8 +260,10 @@ function AlignmentView({ alignment }: { alignment: FastaExplorerAlignment }) {
           {alignment.left.accession} ↔ {alignment.right.accession}
         </CardTitle>
         <CardDescription>
-          Read-only theoretical alignment. Underlining marks peptides detected
-          for project-connected proteins.
+          Full-length, BLAST-anchored display. Terminal and intervening residues
+          outside BLAST HSPs remain visible; BLAST statistics below are
+          unchanged. Underlining marks peptides detected for project-connected
+          proteins.
         </CardDescription>
         <div className="flex flex-wrap gap-2 pt-2 text-xs">
           <Badge>{alignment.identity.toFixed(1)}% identity</Badge>
@@ -192,89 +271,38 @@ function AlignmentView({ alignment }: { alignment: FastaExplorerAlignment }) {
             {alignment.positiveSimilarity.toFixed(1)}% positive
           </Badge>
           <Badge variant="outline">
-            {alignment.leftCoverage.toFixed(1)}% left coverage
+            {alignment.leftCoverage.toFixed(1)}% {labels[alignment.left.side]}{" "}
+            coverage
           </Badge>
           <Badge variant="outline">
-            {alignment.rightCoverage.toFixed(1)}% right coverage
+            {alignment.rightCoverage.toFixed(1)}% {labels[alignment.right.side]}{" "}
+            coverage
           </Badge>
           <Badge variant="outline">E {alignment.eValue.toExponential(2)}</Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
-        {alignment.hsps.map((hsp, hspIndex) => {
-          const width = 72;
-          const chunks = [];
-          for (
-            let offset = 0;
-            offset < hsp.leftAligned.length;
-            offset += width
-          ) {
-            const left = hsp.leftAligned.slice(offset, offset + width);
-            const right = hsp.rightAligned.slice(offset, offset + width);
-            const leftBefore = hsp.leftAligned
-              .slice(0, offset)
-              .replaceAll("-", "").length;
-            const rightBefore = hsp.rightAligned
-              .slice(0, offset)
-              .replaceAll("-", "").length;
-            const marks = [...left]
-              .map((residue, index) =>
-                residue === right[index] && residue !== "-"
-                  ? "|"
-                  : residue !== "-" && right[index] !== "-"
-                    ? "."
-                    : " ",
-              )
-              .join("");
-            chunks.push(
-              <div
-                key={offset}
-                className="mb-4 min-w-max font-mono text-[12px] leading-5"
-              >
-                <div className="grid grid-cols-[5rem_auto] gap-2">
-                  <span className="text-muted-foreground">
-                    Left {hsp.leftStart + leftBefore}
-                  </span>
-                  <SequenceLine
-                    sequence={left}
-                    start={hsp.leftStart + leftBefore}
-                    peptides={alignment.left.detectedPeptides}
-                  />
-                </div>
-                <div className="grid grid-cols-[5rem_auto] gap-2">
-                  <span />
-                  <span className="whitespace-pre text-foreground/70">
-                    {marks}
-                  </span>
-                </div>
-                <div className="grid grid-cols-[5rem_auto] gap-2">
-                  <span className="text-muted-foreground">
-                    Right {hsp.rightStart + rightBefore}
-                  </span>
-                  <SequenceLine
-                    sequence={right}
-                    start={hsp.rightStart + rightBefore}
-                    peptides={alignment.right.detectedPeptides}
-                  />
-                </div>
-              </div>,
-            );
-          }
-          return (
-            <div
-              key={hspIndex}
-              className="overflow-x-auto rounded-lg border bg-muted/20 p-3"
-            >
-              {chunks}
-            </div>
-          );
-        })}
+        {alignment.fullLength.warnings.map((warning) => (
+          <Alert key={warning}>
+            <AlertTitle>Display note</AlertTitle>
+            <AlertDescription>{warning}</AlertDescription>
+          </Alert>
+        ))}
+        <div className="overflow-x-auto rounded-lg border bg-muted/20 p-3">
+          {chunks}
+        </div>
       </CardContent>
     </Card>
   );
 }
 
-export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
+export function FastaExplorer({
+  comparisonId,
+  initialLabels,
+}: {
+  comparisonId?: string;
+  initialLabels?: { old: string; new: string };
+}) {
   const [oldFile, setOldFile] = useState<WorkbookSelection>();
   const [newFile, setNewFile] = useState<WorkbookSelection>();
   const [session, setSession] = useState<FastaExplorerSession>();
@@ -285,6 +313,9 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
   const [selected, setSelected] = useState<Selection[]>([]);
   const [loading, setLoading] = useState(false);
   const [alignment, setAlignment] = useState<FastaExplorerAlignment>();
+  const [labels, setLabels] = useState(
+    initialLabels ?? { old: "Old", new: "New" },
+  );
   const [status, setStatus] = useState(
     "Search both FASTA headers or accessions.",
   );
@@ -301,6 +332,10 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
     if (!file) return;
     if (side === "old") setOldFile(file);
     else setNewFile(file);
+    setLabels((current) => ({
+      ...current,
+      [side]: suggestDatabaseLabel(file.name, side === "old" ? "Old" : "New"),
+    }));
   };
 
   const load = async () => {
@@ -312,6 +347,10 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
         oldFile.path,
         newFile.path,
         comparisonId,
+        {
+          old: cleanDatabaseLabel(labels.old, "Old"),
+          new: cleanDatabaseLabel(labels.new, "New"),
+        },
       );
       setSession(loaded);
       setResults([]);
@@ -319,7 +358,7 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
       setSelected([]);
       setAlignment(undefined);
       setStatus(
-        `${loaded.oldEntries.toLocaleString()} Old and ${loaded.newEntries.toLocaleString()} New FASTA entries loaded.`,
+        `${loaded.oldEntries.toLocaleString()} ${loaded.labels.old} and ${loaded.newEntries.toLocaleString()} ${loaded.labels.new} FASTA entries loaded.`,
       );
     } catch (error) {
       toast.error(
@@ -405,7 +444,7 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
       setTotal(matches.length);
       setOffset(0);
       setStatus(
-        `Top sequence matches for ${entry.accession} in the ${targetSide === "old" ? "Old" : "New"} FASTA.`,
+        `Top sequence matches for ${entry.accession} in the ${session.labels[targetSide]} FASTA.`,
       );
       setSelected([entry]);
       setAlignment(undefined);
@@ -436,15 +475,39 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
 
       <div className="grid gap-3 md:grid-cols-2">
         <FastaFileCard
-          label="Old FASTA"
+          label={`${labels.old} FASTA`}
           file={oldFile}
           onChoose={() => void choose("old")}
         />
         <FastaFileCard
-          label="New FASTA"
+          label={`${labels.new} FASTA`}
           file={newFile}
           onChoose={() => void choose("new")}
         />
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <label className="space-y-1.5 text-xs font-medium">
+          First database nickname
+          <Input
+            aria-label="First database nickname"
+            value={labels.old}
+            maxLength={32}
+            onChange={(event) =>
+              setLabels((current) => ({ ...current, old: event.target.value }))
+            }
+          />
+        </label>
+        <label className="space-y-1.5 text-xs font-medium">
+          Second database nickname
+          <Input
+            aria-label="Second database nickname"
+            value={labels.new}
+            maxLength={32}
+            onChange={(event) =>
+              setLabels((current) => ({ ...current, new: event.target.value }))
+            }
+          />
+        </label>
       </div>
       <Button
         disabled={!oldFile || !newFile || loading}
@@ -464,7 +527,8 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
                 : "Standalone theoretical comparison"}
             </AlertTitle>
             <AlertDescription>
-              {session.oldFileName} ({session.oldEntries.toLocaleString()}) ↔{" "}
+              {session.labels.old}: {session.oldFileName} (
+              {session.oldEntries.toLocaleString()}) ↔ {session.labels.new}:{" "}
               {session.newFileName} ({session.newEntries.toLocaleString()}).
               Explorer actions never change reconciliation.
             </AlertDescription>
@@ -496,7 +560,7 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
                     key={`${item.side}:${item.accession}`}
                     variant="outline"
                   >
-                    {item.side === "old" ? "Old" : "New"} · {item.accession}
+                    {session.labels[item.side]} · {item.accession}
                     <button
                       className="ml-1"
                       aria-label={`Remove ${item.accession}`}
@@ -522,7 +586,7 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
           )}
 
           {alignment ? (
-            <AlignmentView alignment={alignment} />
+            <AlignmentView alignment={alignment} labels={session.labels} />
           ) : (
             <Card>
               <CardHeader>
@@ -542,6 +606,7 @@ export function FastaExplorer({ comparisonId }: { comparisonId?: string }) {
                     onSelect={() => toggleSelection(entry)}
                     onSimilar={() => void similar(entry)}
                     busy={loading}
+                    labels={session.labels}
                   />
                 ))}
                 {!results.length && (

@@ -39,6 +39,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import {
@@ -69,6 +70,11 @@ import type {
   TableExportFormat,
   WorkbookSelection,
 } from "@shared/ipc";
+import {
+  cleanDatabaseLabel,
+  projectDatabaseLabels,
+  suggestDatabaseLabel,
+} from "@shared/database-labels";
 
 function comparisonIdFromHash() {
   return window.location.hash.match(/^#\/comparisons\/([0-9a-f-]{36})$/i)?.[1];
@@ -242,6 +248,10 @@ function NewComparisonWorkspace({
   const [newFile, setNewFile] = useState<WorkbookSelection>();
   const [oldFasta, setOldFasta] = useState<WorkbookSelection>();
   const [newFasta, setNewFasta] = useState<WorkbookSelection>();
+  const [databaseLabels, setDatabaseLabels] = useState({
+    old: "Old",
+    new: "New",
+  });
   const [normalizationSettings, setNormalizationSettings] =
     useState<NormalizationSettings>(defaultNormalizationSettings);
   const [normalizationPreview, setNormalizationPreview] =
@@ -280,6 +290,13 @@ function NewComparisonWorkspace({
     if (kind === "fasta")
       side === "old" ? setOldFasta(selected) : setNewFasta(selected);
     else side === "old" ? setOldFile(selected) : setNewFile(selected);
+    setDatabaseLabels((current) => ({
+      ...current,
+      [side]: suggestDatabaseLabel(
+        selected.name,
+        side === "old" ? "Old" : "New",
+      ),
+    }));
     invalidatePreview();
   };
 
@@ -293,6 +310,7 @@ function NewComparisonWorkspace({
     setNewFile(undefined);
     setOldFasta(undefined);
     setNewFasta(undefined);
+    setDatabaseLabels({ old: "Old", new: "New" });
     invalidatePreview();
   };
 
@@ -410,6 +428,10 @@ function NewComparisonWorkspace({
         newPath: newFile.path,
         settings,
         inputFormat,
+        databaseLabels: {
+          old: cleanDatabaseLabel(databaseLabels.old, "Old"),
+          new: cleanDatabaseLabel(databaseLabels.new, "New"),
+        },
         ...(normalizedImport
           ? {
               oldFastaPath: oldFasta!.path,
@@ -497,7 +519,7 @@ function NewComparisonWorkspace({
 
       <div className="grid gap-4 md:grid-cols-2">
         <FileChoice
-          label="Old database search"
+          label={`${databaseLabels.old || "Old"} database search`}
           tooltip={`Choose the ${sourceLabel} result produced against the older protein database.`}
           description={
             inputFormat === "skyline"
@@ -517,7 +539,7 @@ function NewComparisonWorkspace({
           }
         />
         <FileChoice
-          label="New database search"
+          label={`${databaseLabels.new || "New"} database search`}
           tooltip={`Choose the ${sourceLabel} result produced against the newer protein database.`}
           description={
             inputFormat === "skyline"
@@ -539,7 +561,7 @@ function NewComparisonWorkspace({
         {normalizedImport && (
           <>
             <FileChoice
-              label="Old clean CHO FASTA"
+              label={`${databaseLabels.old || "Old"} clean CHO FASTA`}
               tooltip="This FASTA is the authoritative Old HCP scope. It must contain clean Cricetulus griseus entries (OX=10029) and no decoys, contaminants, enzymes, or product sequences."
               description="Old UniProt or NCBI CHO FASTA"
               selection={oldFasta}
@@ -547,7 +569,7 @@ function NewComparisonWorkspace({
               emptyHint="Choose a .fasta, .fa, or .faa file"
             />
             <FileChoice
-              label="New clean CHO FASTA"
+              label={`${databaseLabels.new || "New"} clean CHO FASTA`}
               tooltip="This FASTA is the authoritative New HCP scope. It must contain clean Cricetulus griseus entries (OX=10029) and no decoys, contaminants, enzymes, or product sequences."
               description="New UniProt or NCBI CHO FASTA"
               selection={newFasta}
@@ -557,6 +579,46 @@ function NewComparisonWorkspace({
           </>
         )}
       </div>
+
+      <Card className="mt-5">
+        <CardHeader>
+          <CardTitle>Database nicknames</CardTitle>
+          <CardDescription>
+            Short labels are suggested from selected filenames. Edit them for
+            comparisons such as NCBI_1 vs NCBI_2 or NCBI_new vs UniProt_new.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          <label className="space-y-1.5 text-xs font-medium">
+            First database nickname
+            <Input
+              aria-label="First comparison database nickname"
+              value={databaseLabels.old}
+              maxLength={32}
+              onChange={(event) =>
+                setDatabaseLabels((current) => ({
+                  ...current,
+                  old: event.target.value,
+                }))
+              }
+            />
+          </label>
+          <label className="space-y-1.5 text-xs font-medium">
+            Second database nickname
+            <Input
+              aria-label="Second comparison database nickname"
+              value={databaseLabels.new}
+              maxLength={32}
+              onChange={(event) =>
+                setDatabaseLabels((current) => ({
+                  ...current,
+                  new: event.target.value,
+                }))
+              }
+            />
+          </label>
+        </CardContent>
+      </Card>
 
       {normalizedImport && (
         <Card className="mt-5">
@@ -1465,6 +1527,8 @@ export function DesktopApp() {
     }
   };
 
+  const labels = projectDatabaseLabels(project);
+
   return (
     <div className="flex h-full bg-background text-foreground">
       {sidebarOpen && (
@@ -1515,10 +1579,10 @@ export function DesktopApp() {
                 )}
               >
                 <span className="block truncate text-xs font-medium">
-                  {summary.oldFileName}
+                  {summary.databaseLabels?.old ?? summary.oldFileName}
                 </span>
                 <span className="mt-0.5 block truncate text-[0.72rem] text-muted-foreground">
-                  vs {summary.newFileName}
+                  vs {summary.databaseLabels?.new ?? summary.newFileName}
                 </span>
                 <span className="mt-1.5 flex items-center gap-1 text-[0.68rem] text-muted-foreground">
                   <Clock3 className="size-3" /> {formatDate(summary.updatedAt)}{" "}
@@ -1596,7 +1660,7 @@ export function DesktopApp() {
                   workspace === "fasta-explorer"
                     ? "FASTA Explorer"
                     : project
-                      ? `${project.oldDatabase.summary.fileName} ↔ ${project.newDatabase.summary.fileName}`
+                      ? `${labels.old} ↔ ${labels.new}`
                       : "Comparison workspace"
                 }
                 className="text-sm font-medium"
@@ -1661,7 +1725,7 @@ export function DesktopApp() {
 
         <div className="min-h-0 flex-1 overflow-auto bg-muted/20">
           {workspace === "fasta-explorer" ? (
-            <FastaExplorer comparisonId={activeId} />
+            <FastaExplorer comparisonId={activeId} initialLabels={labels} />
           ) : loading ? (
             <div className="grid h-full place-items-center">
               <div className="flex items-center gap-3 text-sm text-muted-foreground">

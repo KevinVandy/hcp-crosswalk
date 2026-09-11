@@ -103,11 +103,12 @@ const api: DesktopApi = {
     ipcRenderer.on(ipcChannels.newComparison, handler);
     return () => ipcRenderer.removeListener(ipcChannels.newComparison, handler);
   },
-  loadFastaExplorer: (oldPath, newPath, comparisonId) =>
+  loadFastaExplorer: (oldPath, newPath, comparisonId, labels) =>
     ipcRenderer.invoke(ipcChannels.loadFastaExplorer, {
       oldPath,
       newPath,
       comparisonId,
+      labels,
     }),
   searchFastaExplorer: (sessionId, query, side, offset, limit) =>
     ipcRenderer.invoke(ipcChannels.searchFastaExplorer, {

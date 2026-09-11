@@ -344,3 +344,37 @@ export function buildPeptideAnchoredAlignment(
   }
   return alignWithAnchors(row, anchors);
 }
+
+export function buildFullLengthBlastAlignment(
+  oldSequence: string,
+  newSequence: string,
+  hsps: BlastHsp[],
+): RefinedAlignment {
+  const row = {
+    oldProtein: { sequence: oldSequence },
+    newProtein: { sequence: newSequence },
+    metrics: {
+      hsps: hsps.map((hsp) => ({ ...hsp, selected: true })),
+    },
+    peptideMetrics: { sharedSequences: [] },
+  } as unknown as ComparisonRow;
+  const anchors: AnchorBlock[] = [];
+  for (const anchor of selectedHspAnchors(row)) {
+    const oldResidues = anchor.oldAligned.replaceAll("-", "");
+    const newResidues = anchor.newAligned.replaceAll("-", "");
+    const exactCoordinates =
+      oldResidues === oldSequence.slice(anchor.oldStart - 1, anchor.oldEnd) &&
+      newResidues === newSequence.slice(anchor.newStart - 1, anchor.newEnd);
+    if (!exactCoordinates || !fitsBetween(anchor, anchors.at(-1), undefined))
+      continue;
+    anchors.push(anchor);
+  }
+  const alignment = alignWithAnchors(row, anchors);
+  if (
+    alignment.oldAligned.replaceAll("-", "") === oldSequence &&
+    alignment.newAligned.replaceAll("-", "") === newSequence
+  ) {
+    return alignment;
+  }
+  return alignWithAnchors(row, []);
+}

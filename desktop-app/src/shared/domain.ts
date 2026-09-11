@@ -546,6 +546,7 @@ export type ProteinGroupPartition = {
 
 export type ComparisonProject = {
   version: 2;
+  databaseLabels?: { old: string; new: string };
   createdAt: string;
   engine: {
     name: "NCBI BLAST+";
@@ -579,6 +580,7 @@ export type StoredComparisonSummary = {
   updatedAt: string;
   oldFileName: string;
   newFileName: string;
+  databaseLabels?: { old: string; new: string };
   engineName: string;
   projectVersion: 1 | 2;
   legacy: boolean;

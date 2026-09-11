@@ -127,6 +127,12 @@ describe.skipIf(!realOldFasta || !realNewFasta || !realBlastDirectory)(
       });
       expect(alignment.hsps.length).toBeGreaterThan(0);
       expect(alignment.identity).toBeGreaterThan(0);
+      expect(alignment.fullLength.leftAligned.replaceAll("-", "")).toHaveLength(
+        alignment.left.length,
+      );
+      expect(
+        alignment.fullLength.rightAligned.replaceAll("-", ""),
+      ).toHaveLength(alignment.right.length);
       closeFastaExplorerSession(session.id);
     }, 120_000);
   },
