@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ClipboardCopy,
   Dna,
   FileUp,
   GitCompareArrows,
+  Eye,
   LoaderCircle,
   Search,
   X,
@@ -23,10 +25,31 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type {
   FastaExplorerAlignment,
+  FastaExplorerDetail,
   FastaExplorerEntry,
+  FastaExplorerMatchMethod,
+  FastaExplorerSearchField,
   FastaExplorerSession,
+  FastaExplorerTermMode,
   WorkbookSelection,
 } from "@shared/ipc";
 import {
@@ -38,6 +61,11 @@ type Selection = Pick<
   FastaExplorerEntry,
   "side" | "accession" | "name" | "detected"
 >;
+
+async function copyText(value: string, label: string) {
+  await navigator.clipboard.writeText(value);
+  toast.success(`${label} copied`);
+}
 
 function FastaFileCard({
   label,
@@ -73,6 +101,9 @@ function EntryRow({
   onSimilar,
   busy,
   labels,
+  copySelected,
+  onToggleCopy,
+  onDetails,
 }: {
   entry: FastaExplorerEntry;
   selected: boolean;
@@ -80,17 +111,54 @@ function EntryRow({
   onSimilar: () => void;
   busy: boolean;
   labels: { old: string; new: string };
+  copySelected: boolean;
+  onToggleCopy: () => void;
+  onDetails: () => void;
 }) {
   return (
-    <div className="grid grid-cols-[minmax(7rem,0.7fr)_minmax(12rem,2fr)_auto] items-start gap-3 border-b px-3 py-2.5 text-xs last:border-b-0">
+    <div className="grid grid-cols-[auto_minmax(7rem,0.7fr)_minmax(12rem,2fr)_auto] items-start gap-3 border-b px-3 py-2.5 text-xs last:border-b-0">
+      <Checkbox
+        className="mt-0.5"
+        checked={copySelected}
+        onCheckedChange={onToggleCopy}
+        aria-label={`Select ${entry.accession} for copying`}
+      />
       <div>
-        <p className="font-mono font-semibold">{entry.accession}</p>
+        <div className="flex items-center gap-1">
+          <p className="select-text font-mono font-semibold">
+            {entry.accession}
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Copy accession ${entry.accession}`}
+            onClick={() => void copyText(entry.accession, "Accession")}
+          >
+            <ClipboardCopy />
+          </Button>
+        </div>
         <p className="mt-1 text-muted-foreground">
           {entry.length.toLocaleString()} aa
         </p>
       </div>
       <div className="min-w-0">
-        <p className="font-medium">{entry.name || entry.identifier}</p>
+        <div className="flex items-start gap-1">
+          <p className="select-text font-medium">
+            {entry.name || entry.identifier}
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Copy protein name ${entry.accession}`}
+            onClick={() =>
+              void copyText(entry.name || entry.identifier, "Protein name")
+            }
+          >
+            <ClipboardCopy />
+          </Button>
+        </div>
         <p className="mt-1 line-clamp-2 text-muted-foreground">
           {entry.description}
         </p>
@@ -114,6 +182,9 @@ function EntryRow({
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
+        <Button size="sm" variant="ghost" onClick={onDetails}>
+          <Eye /> Details
+        </Button>
         <Button
           size="sm"
           variant={selected ? "default" : "outline"}
@@ -127,6 +198,79 @@ function EntryRow({
         </Button>
       </div>
     </div>
+  );
+}
+
+function FastaDetailDialog({
+  detail,
+  label,
+  onClose,
+}: {
+  detail?: FastaExplorerDetail;
+  label: string;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={Boolean(detail)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+        {detail && (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                {detail.accession} · {detail.name || detail.identifier}
+              </DialogTitle>
+              <DialogDescription>
+                {label} · {detail.length.toLocaleString()} amino acids
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div>
+                <p className="text-xs font-semibold">Complete FASTA header</p>
+                <p className="mt-1 select-text rounded-md border bg-muted/20 p-3 font-mono text-xs">
+                  {detail.header}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold">Full sequence</p>
+                <p className="mt-1 max-h-72 select-text overflow-auto break-all rounded-md border bg-muted/20 p-3 font-mono text-xs leading-5">
+                  {detail.sequence}
+                </p>
+              </div>
+            </div>
+            <DialogFooter className="flex-wrap">
+              <Button
+                variant="outline"
+                onClick={() => void copyText(detail.accession, "Accession")}
+              >
+                <ClipboardCopy /> Copy accession
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  void copyText(
+                    detail.name || detail.identifier,
+                    "Protein name",
+                  )
+                }
+              >
+                <ClipboardCopy /> Copy name
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => void copyText(detail.sequence, "Sequence")}
+              >
+                <ClipboardCopy /> Copy sequence
+              </Button>
+              <Button
+                onClick={() => void copyText(detail.fasta, "FASTA entry")}
+              >
+                <ClipboardCopy /> Copy FASTA
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -307,10 +451,18 @@ export function FastaExplorer({
   const [newFile, setNewFile] = useState<WorkbookSelection>();
   const [session, setSession] = useState<FastaExplorerSession>();
   const [query, setQuery] = useState("");
+  const [searchSide, setSearchSide] = useState<"old" | "new" | "both">("both");
+  const [searchField, setSearchField] =
+    useState<FastaExplorerSearchField>("all-text");
+  const [matchMethod, setMatchMethod] =
+    useState<FastaExplorerMatchMethod>("contains");
+  const [termMode, setTermMode] = useState<FastaExplorerTermMode>("any");
   const [results, setResults] = useState<FastaExplorerEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Selection[]>([]);
+  const [copySelection, setCopySelection] = useState<Selection[]>([]);
+  const [detail, setDetail] = useState<FastaExplorerDetail>();
   const [loading, setLoading] = useState(false);
   const [alignment, setAlignment] = useState<FastaExplorerAlignment>();
   const [labels, setLabels] = useState(
@@ -356,6 +508,7 @@ export function FastaExplorer({
       setResults([]);
       setTotal(0);
       setSelected([]);
+      setCopySelection([]);
       setAlignment(undefined);
       setStatus(
         `${loaded.oldEntries.toLocaleString()} ${loaded.labels.old} and ${loaded.newEntries.toLocaleString()} ${loaded.labels.new} FASTA entries loaded.`,
@@ -377,17 +530,23 @@ export function FastaExplorer({
     try {
       const response = await window.hcpCrosswalk.searchFastaExplorer(
         session.id,
-        query,
-        "both",
-        nextOffset,
-        100,
+        {
+          query,
+          side: searchSide,
+          field: searchField,
+          method: matchMethod,
+          termMode,
+          offset: nextOffset,
+          limit: 100,
+        },
       );
       setResults(response.entries);
       setTotal(response.total);
       setOffset(response.offset);
       setStatus(
-        `${response.total.toLocaleString()} matching entries across both FASTA files.`,
+        `${response.total.toLocaleString()} matching entries · ${searchField} · ${matchMethod} · match ${termMode} · ${searchSide === "both" ? "both databases" : session.labels[searchSide]}.`,
       );
+      setCopySelection([]);
       setAlignment(undefined);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Search failed");
@@ -409,6 +568,67 @@ export function FastaExplorer({
         );
       return [...current.slice(-1), entry];
     });
+  };
+
+  const toggleCopySelection = (entry: FastaExplorerEntry) => {
+    setCopySelection((current) => {
+      const exists = current.some(
+        (item) =>
+          item.side === entry.side && item.accession === entry.accession,
+      );
+      return exists
+        ? current.filter(
+            (item) =>
+              item.side !== entry.side || item.accession !== entry.accession,
+          )
+        : [...current, entry];
+    });
+  };
+
+  const loadDetails = async (entry: Selection) => {
+    if (!session) return;
+    try {
+      const [loaded] = await window.hcpCrosswalk.getFastaExplorerDetails(
+        session.id,
+        [entry],
+      );
+      setDetail(loaded);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Protein details could not be loaded",
+      );
+    }
+  };
+
+  const copyEntries = async (
+    entries: Selection[],
+    format: "accessions" | "names" | "fasta",
+  ) => {
+    if (!session || !entries.length) return;
+    try {
+      const details = await window.hcpCrosswalk.getFastaExplorerDetails(
+        session.id,
+        entries,
+      );
+      const value =
+        format === "accessions"
+          ? details.map((entry) => entry.accession).join("\n")
+          : format === "names"
+            ? details.map((entry) => entry.name || entry.identifier).join("\n")
+            : details.map((entry) => entry.fasta).join("");
+      await copyText(
+        value,
+        format === "fasta" ? "Selected FASTA entries" : `Selected ${format}`,
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Selected entries could not be copied",
+      );
+    }
   };
 
   const align = async () => {
@@ -533,21 +753,128 @@ export function FastaExplorer({
               Explorer actions never change reconciliation.
             </AlertDescription>
           </Alert>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              aria-label="Search FASTA accessions and headers"
-              placeholder="Accession, protein name, or header keyword"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") void search(0);
-              }}
-            />
-            <Button disabled={loading} onClick={() => void search(0)}>
-              {loading ? <LoaderCircle className="animate-spin" /> : <Search />}{" "}
-              Search both
-            </Button>
-          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Structured FASTA search</CardTitle>
+              <CardDescription>
+                Enter one term per line, or separate terms with commas or
+                semicolons.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <label className="space-y-1.5 text-xs font-medium">
+                  Database
+                  <Select
+                    value={searchSide}
+                    onValueChange={(value) =>
+                      value && setSearchSide(value as typeof searchSide)
+                    }
+                  >
+                    <SelectTrigger aria-label="Search database">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="both">Both databases</SelectItem>
+                      <SelectItem value="old">{session.labels.old}</SelectItem>
+                      <SelectItem value="new">{session.labels.new}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="space-y-1.5 text-xs font-medium">
+                  Field
+                  <Select
+                    value={searchField}
+                    onValueChange={(value) =>
+                      value && setSearchField(value as FastaExplorerSearchField)
+                    }
+                  >
+                    <SelectTrigger aria-label="Search field">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all-text">All text fields</SelectItem>
+                      <SelectItem value="accession">Accession</SelectItem>
+                      <SelectItem value="identifier">Identifier</SelectItem>
+                      <SelectItem value="name">Protein name</SelectItem>
+                      <SelectItem value="header">
+                        Complete FASTA header
+                      </SelectItem>
+                      <SelectItem value="sequence">
+                        Amino-acid sequence
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="space-y-1.5 text-xs font-medium">
+                  Match method
+                  <Select
+                    value={matchMethod}
+                    onValueChange={(value) =>
+                      value && setMatchMethod(value as FastaExplorerMatchMethod)
+                    }
+                  >
+                    <SelectTrigger aria-label="Match method">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="contains">Contains</SelectItem>
+                      <SelectItem value="starts-with">Starts with</SelectItem>
+                      <SelectItem value="exact">Exact match</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="space-y-1.5 text-xs font-medium">
+                  Multiple terms
+                  <Select
+                    value={termMode}
+                    onValueChange={(value) =>
+                      value && setTermMode(value as FastaExplorerTermMode)
+                    }
+                  >
+                    <SelectTrigger aria-label="Multiple-term logic">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="any">Match any term (OR)</SelectItem>
+                      <SelectItem value="all">Match all terms (AND)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <label className="flex-1 space-y-1.5 text-xs font-medium">
+                  Search terms
+                  <Textarea
+                    aria-label="FASTA search terms"
+                    rows={3}
+                    placeholder={
+                      searchField === "sequence"
+                        ? "Enter an amino-acid sequence"
+                        : "Accession, protein name, or header phrase"
+                    }
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </label>
+                <Button disabled={loading} onClick={() => void search(0)}>
+                  {loading ? (
+                    <LoaderCircle className="animate-spin" />
+                  ) : (
+                    <Search />
+                  )}
+                  Search{" "}
+                  {searchSide === "both" ? "both" : session.labels[searchSide]}
+                </Button>
+              </div>
+              {searchField === "sequence" && (
+                <p className="text-xs text-muted-foreground">
+                  Enter one sequence per line. Spaces within a sequence are
+                  ignored, and matching is case-insensitive.
+                </p>
+              )}
+            </CardContent>
+          </Card>
 
           {selected.length > 0 && (
             <Card>
@@ -581,6 +908,52 @@ export function FastaExplorer({
                 >
                   <GitCompareArrows /> Align selected proteins
                 </Button>
+                {selected.length === 2 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void copyEntries(selected, "fasta")}
+                  >
+                    <ClipboardCopy /> Copy both FASTA
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {copySelection.length > 0 && !alignment && (
+            <Card>
+              <CardContent className="flex flex-wrap items-center gap-2 pt-5">
+                <span className="mr-2 text-sm font-semibold">
+                  {copySelection.length} selected for copying
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copyEntries(copySelection, "accessions")}
+                >
+                  <ClipboardCopy /> Copy accessions
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copyEntries(copySelection, "names")}
+                >
+                  <ClipboardCopy /> Copy names
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => void copyEntries(copySelection, "fasta")}
+                >
+                  <ClipboardCopy /> Copy FASTA entries
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setCopySelection([])}
+                >
+                  Clear
+                </Button>
               </CardContent>
             </Card>
           )}
@@ -607,6 +980,13 @@ export function FastaExplorer({
                     onSimilar={() => void similar(entry)}
                     busy={loading}
                     labels={session.labels}
+                    copySelected={copySelection.some(
+                      (item) =>
+                        item.side === entry.side &&
+                        item.accession === entry.accession,
+                    )}
+                    onToggleCopy={() => toggleCopySelection(entry)}
+                    onDetails={() => void loadDetails(entry)}
                   />
                 ))}
                 {!results.length && (
@@ -646,6 +1026,11 @@ export function FastaExplorer({
           )}
         </>
       )}
+      <FastaDetailDialog
+        detail={detail}
+        label={detail && session ? session.labels[detail.side] : "Database"}
+        onClose={() => setDetail(undefined)}
+      />
     </main>
   );
 }

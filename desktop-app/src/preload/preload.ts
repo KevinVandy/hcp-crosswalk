@@ -110,13 +110,15 @@ const api: DesktopApi = {
       comparisonId,
       labels,
     }),
-  searchFastaExplorer: (sessionId, query, side, offset, limit) =>
+  searchFastaExplorer: (sessionId, request) =>
     ipcRenderer.invoke(ipcChannels.searchFastaExplorer, {
       sessionId,
-      query,
-      side,
-      offset,
-      limit,
+      ...request,
+    }),
+  getFastaExplorerDetails: (sessionId, entries) =>
+    ipcRenderer.invoke(ipcChannels.getFastaExplorerDetails, {
+      sessionId,
+      entries,
     }),
   alignFastaExplorer: (sessionId, left, right) =>
     ipcRenderer.invoke(ipcChannels.alignFastaExplorer, {

@@ -106,6 +106,12 @@ FASTA Explorer pairwise alignments now show the complete sequences. BLAST HSPs r
 
 Both new Crosswalk projects and standalone FASTA Explorer sessions accept short, editable database nicknames. The application suggests labels from selected filenames, saves Crosswalk labels in the project, and falls back to `Old` and `New` for existing projects that do not contain labels.
 
+### v0.7.2 structured search and copying
+
+FASTA Explorer supports database scope (first, second, or both), field-specific searching (accession, identifier, protein name, complete header, sequence, or all text), `contains`, `starts with`, and `exact` matching, and multiple terms combined as `match any (OR)` or `match all (AND)`. Terms can be entered on separate lines or separated with commas or semicolons. Sequence searches accept amino-acid letters and ignore spaces within each submitted sequence. Wildcards are intentionally reserved for a later release.
+
+Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
+
 ## Input normalization
 
 New comparisons support three independent input adapters:

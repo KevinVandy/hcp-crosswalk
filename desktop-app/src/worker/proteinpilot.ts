@@ -14,6 +14,7 @@ import type {
 
 export type FastaProtein = {
   accession: string;
+  header: string;
   identifier: string;
   name: string;
   description: string;
@@ -133,6 +134,7 @@ export function parseFasta(buffer: Buffer): ParsedFasta {
     }
     proteins.set(accession, {
       accession,
+      header: currentHeader,
       identifier,
       name,
       description: fullDescription,

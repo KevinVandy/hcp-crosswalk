@@ -67,6 +67,7 @@ import {
   closeFastaExplorerSession,
   createFastaExplorerSession,
   findFastaSimilar,
+  getFastaExplorerDetails,
   searchFastaExplorer,
 } from "./fasta-explorer";
 
@@ -473,6 +474,9 @@ function registerIpc() {
   );
   ipcMain.handle(ipcChannels.searchFastaExplorer, (_event, input) =>
     searchFastaExplorer(input),
+  );
+  ipcMain.handle(ipcChannels.getFastaExplorerDetails, (_event, input) =>
+    getFastaExplorerDetails(input),
   );
   ipcMain.handle(ipcChannels.alignFastaExplorer, (_event, input) =>
     alignFastaExplorer({

@@ -10,6 +10,7 @@ import {
   closeFastaExplorerSession,
   createFastaExplorerSession,
   findFastaSimilar,
+  getFastaExplorerDetails,
   searchFastaExplorer,
 } from "./fasta-explorer";
 
@@ -31,7 +32,7 @@ async function fastaFiles() {
   await Promise.all([
     writeFile(
       oldPath,
-      ">sp|OLD1|TGFB1_CRIGR Transforming growth factor beta 1 OS=Cricetulus griseus OX=10029 GN=Tgfb1\nMPEPTIDEAA\n>sp|OLD2|OTHER_CRIGR Other protein OS=Cricetulus griseus OX=10029\nAAAAAAAAAA\n",
+      ">sp|OLD1|TGFB1_CRIGR Transforming growth factor beta OS=Cricetulus griseus OX=10029 GN=Tgfb1\nMPEPTIDEAA\n>sp|OLD2|OTHER_CRIGR Other protein OS=Cricetulus griseus OX=10029\nAAAAAAAAAA\n>sp|OLD3|TGFB2_CRIGR Transforming growth factor beta-2 OS=Cricetulus griseus OX=10029\nCCCCCCCCCC\n",
     ),
     writeFile(
       newPath,
@@ -49,12 +50,16 @@ describe("FASTA Explorer", () => {
       sessionId: session.id,
       query: "transforming growth factor beta",
       side: "both",
+      field: "all-text",
+      method: "contains",
+      termMode: "any",
     });
     expect(session.projectConnected).toBe(false);
-    expect(result.total).toBe(2);
+    expect(result.total).toBe(3);
     expect(result.entries.map((entry) => entry.accession)).toEqual([
       "NEW1",
       "OLD1",
+      "OLD3",
     ]);
     expect(result.entries.every((entry) => !entry.detected)).toBe(true);
     closeFastaExplorerSession(session.id);
@@ -79,6 +84,9 @@ describe("FASTA Explorer", () => {
       sessionId: session.id,
       query: "OLD1",
       side: "old",
+      field: "accession",
+      method: "exact",
+      termMode: "any",
     });
     expect(session.projectConnected).toBe(true);
     expect(result.entries[0]).toMatchObject({
@@ -86,6 +94,77 @@ describe("FASTA Explorer", () => {
       detected: true,
       detectedPeptides: ["PEPTIDE"],
     });
+    closeFastaExplorerSession(session.id);
+  });
+
+  it("supports scoped fields, exact names, multi-term OR, sequence search, and details", async () => {
+    const files = await fastaFiles();
+    const session = await createFastaExplorerSession(files);
+    const exactName = searchFastaExplorer({
+      sessionId: session.id,
+      query: "transforming growth factor beta",
+      side: "old",
+      field: "name",
+      method: "exact",
+      termMode: "any",
+    });
+    expect(exactName.entries.map((entry) => entry.accession)).toEqual(["OLD1"]);
+    const accessions = searchFastaExplorer({
+      sessionId: session.id,
+      query: "OLD1\nOLD3",
+      side: "old",
+      field: "accession",
+      method: "exact",
+      termMode: "any",
+    });
+    expect(accessions.entries.map((entry) => entry.accession)).toEqual([
+      "OLD1",
+      "OLD3",
+    ]);
+    const sequence = searchFastaExplorer({
+      sessionId: session.id,
+      query: "peptide",
+      side: "old",
+      field: "sequence",
+      method: "contains",
+      termMode: "any",
+    });
+    expect(sequence.entries[0].accession).toBe("OLD1");
+    const startsWith = searchFastaExplorer({
+      sessionId: session.id,
+      query: "transforming growth factor beta",
+      side: "old",
+      field: "name",
+      method: "starts-with",
+      termMode: "any",
+    });
+    expect(startsWith.total).toBe(2);
+    const allTerms = searchFastaExplorer({
+      sessionId: session.id,
+      query: "transforming growth factor;beta-2",
+      side: "old",
+      field: "header",
+      method: "contains",
+      termMode: "all",
+    });
+    expect(allTerms.entries.map((entry) => entry.accession)).toEqual(["OLD3"]);
+    expect(() =>
+      searchFastaExplorer({
+        sessionId: session.id,
+        query: "PEP*IDE",
+        side: "both",
+        field: "sequence",
+        method: "contains",
+        termMode: "any",
+      }),
+    ).toThrow(/Wildcards are reserved/);
+    const [detail] = getFastaExplorerDetails({
+      sessionId: session.id,
+      entries: [{ side: "old", accession: "OLD1" }],
+    });
+    expect(detail.header).toContain("sp|OLD1|TGFB1_CRIGR");
+    expect(detail.sequence).toBe("MPEPTIDEAA");
+    expect(detail.fasta).toBe(`>${detail.header}\nMPEPTIDEAA\n`);
     closeFastaExplorerSession(session.id);
   });
 });
@@ -106,6 +185,9 @@ describe.skipIf(!realOldFasta || !realNewFasta || !realBlastDirectory)(
         sessionId: session.id,
         query: "G3IA12",
         side: "old",
+        field: "accession",
+        method: "exact",
+        termMode: "any",
       });
       expect(accession.total).toBeGreaterThan(0);
       const query = accession.entries[0];

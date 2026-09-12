@@ -7,8 +7,12 @@ import path from "node:path";
 import type { ComparisonProject, ProteinGroup } from "../shared/domain";
 import type {
   FastaExplorerAlignment,
+  FastaExplorerDetail,
   FastaExplorerEntry,
   FastaExplorerSearchResponse,
+  FastaExplorerSearchField,
+  FastaExplorerMatchMethod,
+  FastaExplorerTermMode,
   FastaExplorerSession,
   FastaExplorerSide,
 } from "../shared/ipc";
@@ -150,20 +154,60 @@ export function searchFastaExplorer(input: {
   sessionId: string;
   query: string;
   side: "old" | "new" | "both";
+  field: FastaExplorerSearchField;
+  method: FastaExplorerMatchMethod;
+  termMode: FastaExplorerTermMode;
   offset?: number;
   limit?: number;
 }): FastaExplorerSearchResponse {
   const session = requireSession(input.sessionId);
-  const query = input.query.trim().toLocaleLowerCase();
+  const terms = input.query
+    .split(/[\n,;]+/)
+    .map((term) =>
+      input.field === "sequence"
+        ? term.replace(/\s+/g, "").toLocaleLowerCase()
+        : term.trim().toLocaleLowerCase(),
+    )
+    .filter(Boolean);
+  if (input.field === "sequence") {
+    const invalid = terms.find((term) => !/^[a-z]+$/i.test(term));
+    if (invalid)
+      throw new Error(
+        "Sequence searches may contain amino-acid letters only. Wildcards are reserved for a later update.",
+      );
+  }
   const sides: FastaExplorerSide[] =
     input.side === "both" ? ["old", "new"] : [input.side];
   const matches: FastaExplorerEntry[] = [];
+  const matchesValue = (value: string, term: string) => {
+    const normalized = value.toLocaleLowerCase();
+    if (input.method === "exact") return normalized === term;
+    if (input.method === "starts-with") return normalized.startsWith(term);
+    return normalized.includes(term);
+  };
   for (const side of sides) {
     for (const protein of sideDatabase(session, side).proteins.values()) {
-      const searchable =
-        `${protein.accession}\n${protein.identifier}\n${protein.name}\n${protein.description}`.toLocaleLowerCase();
-      if (!query || searchable.includes(query))
-        matches.push(publicEntry(session, side, protein));
+      const values: Record<FastaExplorerSearchField, string[]> = {
+        "all-text": [
+          protein.accession,
+          protein.identifier,
+          protein.name,
+          protein.header,
+        ],
+        accession: [protein.accession],
+        identifier: [protein.identifier],
+        name: [protein.name],
+        header: [protein.header],
+        sequence: [protein.sequence],
+      };
+      const termMatches = (term: string) =>
+        values[input.field].some((value) => matchesValue(value, term));
+      const matched =
+        terms.length === 0 ||
+        (input.termMode === "all"
+          ? terms.every(termMatches)
+          : terms.some(termMatches));
+      if (matched) matches.push(publicEntry(session, side, protein));
     }
   }
   matches.sort(
@@ -178,6 +222,24 @@ export function searchFastaExplorer(input: {
     offset,
     entries: matches.slice(offset, offset + limit),
   };
+}
+
+export function getFastaExplorerDetails(input: {
+  sessionId: string;
+  entries: Array<{ side: FastaExplorerSide; accession: string }>;
+}): FastaExplorerDetail[] {
+  const session = requireSession(input.sessionId);
+  if (input.entries.length > 200)
+    throw new Error("Copy or inspect no more than 200 FASTA entries at once.");
+  return input.entries.map((entry) => {
+    const protein = requireProtein(session, entry.side, entry.accession);
+    return {
+      ...publicEntry(session, entry.side, protein),
+      header: protein.header,
+      sequence: protein.sequence,
+      fasta: `>${protein.header}\n${protein.sequence}\n`,
+    };
+  });
 }
 
 export async function alignFastaExplorer(input: {

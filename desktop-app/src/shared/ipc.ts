@@ -133,6 +133,26 @@ export type FastaExplorerSearchResponse = {
   entries: FastaExplorerEntry[];
 };
 
+export type FastaExplorerSearchField =
+  "all-text" | "accession" | "identifier" | "name" | "header" | "sequence";
+export type FastaExplorerMatchMethod = "contains" | "starts-with" | "exact";
+export type FastaExplorerTermMode = "any" | "all";
+export type FastaExplorerSearchRequest = {
+  query: string;
+  side: "old" | "new" | "both";
+  field: FastaExplorerSearchField;
+  method: FastaExplorerMatchMethod;
+  termMode: FastaExplorerTermMode;
+  offset?: number;
+  limit?: number;
+};
+
+export type FastaExplorerDetail = FastaExplorerEntry & {
+  header: string;
+  sequence: string;
+  fasta: string;
+};
+
 export type FastaExplorerAlignment = {
   left: FastaExplorerEntry;
   right: FastaExplorerEntry;
@@ -245,11 +265,12 @@ export type DesktopApi = {
   ) => Promise<FastaExplorerSession>;
   searchFastaExplorer: (
     sessionId: string,
-    query: string,
-    side: "old" | "new" | "both",
-    offset?: number,
-    limit?: number,
+    request: FastaExplorerSearchRequest,
   ) => Promise<FastaExplorerSearchResponse>;
+  getFastaExplorerDetails: (
+    sessionId: string,
+    entries: Array<{ side: FastaExplorerSide; accession: string }>,
+  ) => Promise<FastaExplorerDetail[]>;
   alignFastaExplorer: (
     sessionId: string,
     left: { side: FastaExplorerSide; accession: string },
@@ -297,6 +318,7 @@ export const ipcChannels = {
   newComparison: "app:new-comparison",
   loadFastaExplorer: "fasta-explorer:load",
   searchFastaExplorer: "fasta-explorer:search",
+  getFastaExplorerDetails: "fasta-explorer:details",
   alignFastaExplorer: "fasta-explorer:align",
   findFastaSimilar: "fasta-explorer:similar",
   closeFastaExplorer: "fasta-explorer:close",

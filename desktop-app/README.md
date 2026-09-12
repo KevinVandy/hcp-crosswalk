@@ -6,6 +6,8 @@ Version 0.7.0 adds a read-only FASTA Explorer. It can compare two FASTA database
 
 Version 0.7.1 expands FASTA Explorer alignments to a complete-sequence, BLAST-anchored display and adds editable, filename-suggested database nicknames to both FASTA Explorer and new Crosswalk projects. Projects saved before v0.7.1 retain the `Old` and `New` fallback labels.
 
+Version 0.7.2 adds scoped and field-specific FASTA searching, contains/starts-with/exact match modes, multi-term OR/AND logic, amino-acid sequence search, on-demand complete protein details, and individual or bulk copying of accessions, names, sequences, and FASTA entries. Wildcard searching remains planned for a later release.
+
 ## Development
 
 ```bash
