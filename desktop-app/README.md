@@ -8,6 +8,8 @@ Version 0.7.1 expands FASTA Explorer alignments to a complete-sequence, BLAST-an
 
 Version 0.7.2 adds scoped and field-specific FASTA searching, contains/starts-with/exact match modes, multi-term OR/AND logic, amino-acid sequence search, on-demand complete protein details, and individual or bulk copying of accessions, names, sequences, and FASTA entries. Wildcard searching remains planned for a later release.
 
+Version 0.7.3 makes each reconciliation Peptide Evidence table directly copyable as an Excel-ready, tab-delimited table. It also exports the currently viewed complete sequence alignment as a publication-quality SVG figure with database labels, accessions, metrics, residue annotations, gaps, and detected-peptide underlines. SVG output is vector-based and remains sharp when resized for presentations or journal figures.
+
 ## Development
 
 ```bash

@@ -303,6 +303,7 @@ export function ProteinDashboard({
   onReanalyzeLegacy,
   onExportTable,
   onExportPairFasta,
+  onExportAlignmentFigure,
 }: {
   project: ComparisonProject;
   onProjectChange: (project: ComparisonProject) => void;
@@ -329,6 +330,10 @@ export function ProteinDashboard({
     scope: { filteredIds: string[]; selectedIds: string[] },
   ) => void;
   onExportPairFasta?: (comparisonId: string) => void;
+  onExportAlignmentFigure?: (
+    contents: string,
+    suggestedFileName: string,
+  ) => Promise<boolean>;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [lastInspectedId, setLastInspectedId] = useState<string>();
@@ -1229,6 +1234,7 @@ export function ProteinDashboard({
           saveReconciliation(id, disposition, note)
         }
         onExportPairFasta={onExportPairFasta}
+        onExportAlignmentFigure={onExportAlignmentFigure}
         onExclude={legacyReadOnly ? undefined : excludeEvidence}
         alignmentRescue={
           selected ? project.alignmentRescue?.pairs[selected.id] : undefined

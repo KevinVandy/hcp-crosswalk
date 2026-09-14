@@ -84,6 +84,11 @@ const api: DesktopApi = {
       project,
       comparisonId,
     }),
+  exportAlignmentFigure: (contents, suggestedFileName) =>
+    ipcRenderer.invoke(ipcChannels.exportAlignmentFigure, {
+      contents,
+      suggestedFileName,
+    }),
   diagnostics: () => ipcRenderer.invoke(ipcChannels.diagnostics),
   revealDataDirectory: () =>
     ipcRenderer.invoke(ipcChannels.revealDataDirectory),

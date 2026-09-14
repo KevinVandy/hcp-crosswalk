@@ -784,6 +784,35 @@ ${row.newProtein.sequence}
     },
   );
   ipcMain.handle(
+    ipcChannels.exportAlignmentFigure,
+    async (_event, input: { contents: string; suggestedFileName: string }) => {
+      if (
+        typeof input?.contents !== "string" ||
+        !input.contents.startsWith("<?xml") ||
+        !input.contents.includes("<svg") ||
+        input.contents.length > 50_000_000
+      ) {
+        throw new Error("The alignment figure was not valid SVG output.");
+      }
+      const requestedName = path.basename(
+        typeof input.suggestedFileName === "string"
+          ? input.suggestedFileName
+          : "HCP-Crosswalk-alignment.svg",
+      );
+      const defaultPath = requestedName.toLowerCase().endsWith(".svg")
+        ? requestedName
+        : `${requestedName}.svg`;
+      const result = await dialog.showSaveDialog(mainWindow!, {
+        title: "Export publication-quality sequence alignment",
+        defaultPath,
+        filters: [{ name: "Scalable vector graphic", extensions: ["svg"] }],
+      });
+      if (result.canceled || !result.filePath) return { canceled: true };
+      await writeFile(result.filePath, input.contents, "utf8");
+      return { canceled: false, path: result.filePath };
+    },
+  );
+  ipcMain.handle(
     ipcChannels.diagnostics,
     async (): Promise<DesktopDiagnostics> => ({
       appVersion: app.getVersion(),

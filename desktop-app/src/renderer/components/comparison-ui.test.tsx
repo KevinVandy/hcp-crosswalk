@@ -12,6 +12,7 @@ import {
 import { ComparisonDetailSheet } from "@/components/comparison-detail-sheet";
 import { ComparisonTable } from "@/components/comparison-table";
 import { PeptideEvidenceTable } from "@/components/peptide-evidence-table";
+import { buildPeptideEvidenceTsv } from "@/components/peptide-evidence-table";
 import { ProteinDashboard } from "@/components/protein-dashboard";
 import { SequenceAlignment } from "@/components/sequence-alignment";
 import type {
@@ -1334,6 +1335,45 @@ describe("dual-source comparison detail", () => {
     expect(screen.getByText("Area 300")).toBeTruthy();
   });
 
+  it("copies an Excel-ready peptide evidence table with protein groups intact", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    render(
+      <PeptideEvidenceTable
+        row={row}
+        databaseLabels={{ old: "UniProt 2025", new: "UniProt 2026" }}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy table for Excel" }),
+    );
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    const copied = writeText.mock.calls[0]![0] as string;
+    expect(copied).toContain(
+      "UniProt 2025 Protein Accession(s)\tUniProt 2026 Protein Accession(s)\tPeptide",
+    );
+    expect(copied).toContain(
+      "OLD-ACCESSION\tNEW-ACCESSION\tDEF\tYes\t4-6\t200\tDEF\tYes",
+    );
+  });
+
+  it("serializes multiple evidence values into single Excel cells", () => {
+    const repeated = peptide("DEF", 7, 225);
+    const repeatedRow = {
+      ...row,
+      oldProtein: {
+        ...row.oldProtein!,
+        peptides: [...row.oldProtein!.peptides, repeated],
+      },
+    };
+    const tsv = buildPeptideEvidenceTsv(repeatedRow);
+    expect(tsv).toContain("4-6; 7-9\t200; 225\tDEF; DEF");
+  });
+
   it("opens the full sequence explorer from the normalized alignment", () => {
     render(<SequenceAlignment row={row} />);
 
@@ -1367,6 +1407,17 @@ describe("dual-source comparison detail", () => {
     expect((fullAnnotation.children[0] as HTMLElement).style.width).toBe(
       "12.1px",
     );
+  });
+
+  it("exports the displayed alignment as a publication-quality SVG", async () => {
+    const onExportFigure = vi.fn().mockResolvedValue(true);
+    render(<SequenceAlignment row={row} onExportFigure={onExportFigure} />);
+    fireEvent.click(screen.getByRole("button", { name: "Export SVG figure" }));
+    await waitFor(() => expect(onExportFigure).toHaveBeenCalledOnce());
+    expect(onExportFigure.mock.calls[0]![0]).toContain(
+      "HCP Crosswalk sequence alignment",
+    );
+    expect(onExportFigure.mock.calls[0]![1]).toMatch(/\.svg$/);
   });
 
   it("runs pair-only alignment rescue and identifies the saved preferred result", async () => {

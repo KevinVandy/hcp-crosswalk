@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlignLeft,
   Check,
+  Download,
   GitCompareArrows,
   LoaderCircle,
   Maximize2,
@@ -22,6 +23,7 @@ import {
   normalizeComparisonSides,
 } from "@/lib/comparison-view";
 import { buildRefinedAlignment } from "@shared/refined-alignment";
+import { buildAlignmentFigureSvg } from "@/lib/alignment-svg";
 import { cn } from "@/lib/utils";
 import type {
   AlignmentChangeType,
@@ -78,11 +80,18 @@ export function SequenceAlignment({
   rescue,
   onRunRescue,
   onSavePreferred,
+  onExportFigure,
+  databaseLabels = { old: "Old", new: "New" },
 }: {
   row: ComparisonRow;
   rescue?: PairAlignmentRescue;
   onRunRescue?: () => Promise<void>;
   onSavePreferred?: (resultId: string) => Promise<void>;
+  onExportFigure?: (
+    contents: string,
+    suggestedFileName: string,
+  ) => Promise<boolean>;
+  databaseLabels?: { old: string; new: string };
 }) {
   const [view, setView] = useState<"refined" | "blast" | "diff">("refined");
   const [zoom, setZoom] = useState(100);
@@ -132,6 +141,48 @@ export function SequenceAlignment({
   }, [row, selectedResult, view]);
   const refined = useMemo(() => buildRefinedAlignment(row), [row]);
   const displayWarnings = selectedResult?.warnings ?? refined.warnings;
+
+  const exportSvg = async () => {
+    if (!sides.oldProtein || !sides.newProtein) return;
+    const resultLabel = selectedResult
+      ? `${methodLabel(selectedResult.method)} (${new Date(selectedResult.generatedAt).toLocaleString()})`
+      : "Standard alignment";
+    const svg = buildAlignmentFigureSvg({
+      alignment,
+      oldProtein: sides.oldProtein,
+      newProtein: sides.newProtein,
+      databaseLabels,
+      resultLabel,
+      viewLabel:
+        view === "blast" ? "BLAST HSP view" : "Refined complete-sequence view",
+      metrics: displayMetrics,
+    });
+    const safe = (value: string) =>
+      value.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-|-$/g, "");
+    const suggestedFileName = `HCP-Crosswalk-${safe(sides.oldProtein.accessions[0] ?? "old")}-vs-${safe(sides.newProtein.accessions[0] ?? "new")}-${view}.svg`;
+    try {
+      if (onExportFigure) {
+        const exported = await onExportFigure(svg, suggestedFileName);
+        if (exported)
+          toast.success("Publication-quality SVG alignment exported");
+        return;
+      }
+      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = suggestedFileName;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("Publication-quality SVG alignment exported");
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "Alignment figure could not be exported",
+      );
+    }
+  };
 
   if (!sides.oldProtein || !sides.newProtein) {
     return (
@@ -394,6 +445,17 @@ export function SequenceAlignment({
               <Maximize2 />
               Open full sequence
             </Button>
+            {view !== "diff" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void exportSvg()}
+              >
+                <Download />
+                Export SVG figure
+              </Button>
+            )}
           </div>
         </div>
         <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-muted">

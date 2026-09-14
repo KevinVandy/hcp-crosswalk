@@ -230,6 +230,7 @@ export function ComparisonDetailSheet({
   alignmentRescue,
   onAlignmentRescue,
   onPreferredAlignment,
+  onExportAlignmentFigure,
   databaseLabels = { old: "Old", new: "New" },
 }: {
   row?: ComparisonRow;
@@ -248,6 +249,10 @@ export function ComparisonDetailSheet({
   alignmentRescue?: PairAlignmentRescue;
   onAlignmentRescue?: (pairId: string) => Promise<void>;
   onPreferredAlignment?: (pairId: string, resultId: string) => Promise<void>;
+  onExportAlignmentFigure?: (
+    contents: string,
+    suggestedFileName: string,
+  ) => Promise<boolean>;
   databaseLabels?: { old: string; new: string };
 }) {
   const [draftNote, setDraftNote] = useState("");
@@ -697,6 +702,8 @@ export function ComparisonDetailSheet({
                     <TabsContent value="alignment" className="pt-4">
                       <SequenceAlignment
                         row={row}
+                        databaseLabels={databaseLabels}
+                        onExportFigure={onExportAlignmentFigure}
                         rescue={alignmentRescue}
                         onRunRescue={
                           onAlignmentRescue
@@ -714,6 +721,7 @@ export function ComparisonDetailSheet({
                     <TabsContent value="peptides" className="pt-4">
                       <PeptideEvidenceTable
                         row={row}
+                        databaseLabels={databaseLabels}
                         onExcludeEvidence={
                           onExclude
                             ? (

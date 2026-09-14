@@ -110,6 +110,12 @@ Both new Crosswalk projects and standalone FASTA Explorer sessions accept short,
 
 FASTA Explorer supports database scope (first, second, or both), field-specific searching (accession, identifier, protein name, complete header, sequence, or all text), `contains`, `starts with`, and `exact` matching, and multiple terms combined as `match any (OR)` or `match all (AND)`. Terms can be entered on separate lines or separated with commas or semicolons. Sequence searches accept amino-acid letters and ignore spaces within each submitted sequence. Wildcards are intentionally reserved for a later release.
 
+### v0.7.3 inspection exports
+
+In a reconciliation pair's **Peptide evidence** tab, **Copy table for Excel** places an Excel-ready tab-delimited table on the clipboard. One row is written per peptide sequence; the pair's full protein-group accessions are retained, and multiple positions, areas, or modified sequences remain separated within their respective cells. Individual table text also remains selectable.
+
+In the **Sequence alignment** tab, **Export SVG figure** downloads the alignment result and view currently displayed as a complete, publication-quality vector figure. The SVG includes database nicknames, protein-group accessions, alignment metrics, identical-residue and substitution annotations, explicit gaps and unaligned extensions, and detected-peptide underlines. It contains the entire alignment at a fixed 70 aligned positions per line, regardless of the on-screen preview limit or monitor size. SVG files can be resized without loss of sharpness and can be placed directly into PowerPoint, Word, Illustrator, Inkscape, or compatible journal-production workflows.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

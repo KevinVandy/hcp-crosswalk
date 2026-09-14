@@ -10,7 +10,8 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { Ban, ChevronDown, ChevronRight } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, ClipboardCopy } from "lucide-react";
+import { toast } from "sonner";
 
 import { HelpLabel } from "@/components/help-tooltip";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +37,68 @@ import type {
 
 function formatNumber(value: number) {
   return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+}
+
+function tsvCell(value: string | number | undefined) {
+  return String(value ?? "")
+    .replaceAll("\t", " ")
+    .replace(/\r?\n/g, " ");
+}
+
+function joinedEvidence(
+  evidence: PeptideEvidence[],
+  value: (peptide: PeptideEvidence) => string | number,
+) {
+  return evidence.map(value).join("; ");
+}
+
+export function buildPeptideEvidenceTsv(
+  row: ComparisonRow,
+  databaseLabels = { old: "Old", new: "New" },
+) {
+  const { oldProtein, newProtein } = normalizeComparisonSides(row);
+  const data = buildPeptideCrosswalk(oldProtein, newProtein);
+  const headers = [
+    `${databaseLabels.old} Protein Accession(s)`,
+    `${databaseLabels.new} Protein Accession(s)`,
+    "Peptide",
+    `${databaseLabels.old} Detected`,
+    `${databaseLabels.old} Position(s)`,
+    `${databaseLabels.old} Area(s)`,
+    `${databaseLabels.old} Modified Sequence(s)`,
+    `${databaseLabels.new} Detected`,
+    `${databaseLabels.new} Position(s)`,
+    `${databaseLabels.new} Area(s)`,
+    `${databaseLabels.new} Modified Sequence(s)`,
+  ];
+  const rows = data.map((peptide) => [
+    oldProtein?.accessions.join("; ") ?? "",
+    newProtein?.accessions.join("; ") ?? "",
+    peptide.sequence,
+    peptide.oldEvidence.length ? "Yes" : "No",
+    joinedEvidence(
+      peptide.oldEvidence,
+      (evidence) => `${evidence.start}-${evidence.end}`,
+    ),
+    joinedEvidence(peptide.oldEvidence, (evidence) => evidence.totalArea),
+    joinedEvidence(
+      peptide.oldEvidence,
+      (evidence) => evidence.modifiedSequence,
+    ),
+    peptide.newEvidence.length ? "Yes" : "No",
+    joinedEvidence(
+      peptide.newEvidence,
+      (evidence) => `${evidence.start}-${evidence.end}`,
+    ),
+    joinedEvidence(peptide.newEvidence, (evidence) => evidence.totalArea),
+    joinedEvidence(
+      peptide.newEvidence,
+      (evidence) => evidence.modifiedSequence,
+    ),
+  ]);
+  return [headers, ...rows]
+    .map((values) => values.map((value) => tsvCell(value)).join("\t"))
+    .join("\r\n");
 }
 
 function EvidenceList({
@@ -296,6 +359,7 @@ function SequenceContext({
 export function PeptideEvidenceTable({
   row,
   onExcludeEvidence,
+  databaseLabels = { old: "Old", new: "New" },
 }: {
   row: ComparisonRow;
   onExcludeEvidence?: (
@@ -303,6 +367,7 @@ export function PeptideEvidenceTable({
     protein: ProteinGroup,
     peptide: PeptideEvidence,
   ) => void;
+  databaseLabels?: { old: string; new: string };
 }) {
   const { oldProtein, newProtein } = normalizeComparisonSides(row);
   const data = buildPeptideCrosswalk(oldProtein, newProtein);
@@ -320,15 +385,37 @@ export function PeptideEvidenceTable({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-lg border bg-muted/20 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
-        <span className="font-medium text-foreground">
-          Old is the reference protein; New is the candidate record.
-        </span>{" "}
-        Detection, position, and area come from the corresponding MS search, not
-        from in-silico sequence occurrence.
+      <div className="flex flex-col justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5 sm:flex-row sm:items-center">
+        <p className="text-xs leading-5 text-muted-foreground">
+          <span className="font-medium text-foreground">
+            {databaseLabels.old} is the reference protein; {databaseLabels.new}{" "}
+            is the candidate record.
+          </span>{" "}
+          Detection, position, and area come from the corresponding MS search,
+          not from in-silico sequence occurrence.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          disabled={!data.length}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(
+                buildPeptideEvidenceTsv(row, databaseLabels),
+              );
+              toast.success("Peptide evidence table copied for Excel");
+            } catch {
+              toast.error("Peptide evidence table could not be copied");
+            }
+          }}
+        >
+          <ClipboardCopy /> Copy table for Excel
+        </Button>
       </div>
       <div className="overflow-x-auto rounded-xl border">
-        <Table className="min-w-[920px]">
+        <Table className="min-w-[920px] select-text">
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>

@@ -250,6 +250,10 @@ export type DesktopApi = {
     project: AnyComparisonProject,
     comparisonId: string,
   ) => Promise<ExportResponse>;
+  exportAlignmentFigure: (
+    contents: string,
+    suggestedFileName: string,
+  ) => Promise<ExportResponse>;
   diagnostics: () => Promise<DesktopDiagnostics>;
   revealDataDirectory: () => Promise<void>;
   getUpdateState: () => Promise<DesktopUpdateState>;
@@ -308,6 +312,7 @@ export const ipcChannels = {
   exportProjectCsv: "comparisons:export-csv",
   exportProjectPdf: "comparisons:export-pdf",
   exportPairFasta: "comparisons:export-pair-fasta",
+  exportAlignmentFigure: "comparisons:export-alignment-svg",
   reanalyzeLegacyProject: "comparisons:reanalyze-legacy",
   diagnostics: "app:diagnostics",
   revealDataDirectory: "app:reveal-data-directory",

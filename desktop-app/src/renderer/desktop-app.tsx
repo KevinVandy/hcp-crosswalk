@@ -1508,6 +1508,17 @@ export function DesktopApp() {
     }
   };
 
+  const exportAlignmentFigure = async (
+    contents: string,
+    suggestedFileName: string,
+  ) => {
+    const result = await window.hcpCrosswalk.exportAlignmentFigure(
+      contents,
+      suggestedFileName,
+    );
+    return !result.canceled;
+  };
+
   const reanalyzeLegacy = async () => {
     if (!legacyProject) return;
     setLoading(true);
@@ -1764,6 +1775,7 @@ export function DesktopApp() {
               onReanalyzeLegacy={() => void reanalyzeLegacy()}
               onExportTable={(format, scope) => void exportTable(format, scope)}
               onExportPairFasta={(id) => void exportPairFasta(id)}
+              onExportAlignmentFigure={exportAlignmentFigure}
             />
           ) : (
             <NewComparisonWorkspace
