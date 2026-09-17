@@ -10,6 +10,7 @@ import type {
   PairDisposition,
   StoredComparisonSummary,
 } from "./domain";
+import type { AlignmentQualityWarning } from "./alignment-quality";
 
 export type WorkbookSelection = {
   path: string;
@@ -162,6 +163,20 @@ export type FastaExplorerAlignment = {
   rightCoverage: number;
   eValue: number;
   bitScore: number;
+  method: {
+    name: "Sensitive pairwise BLAST";
+    queryAccession: string;
+    subjectAccession: string;
+    parameters: Record<string, string | number | boolean>;
+  };
+  completeStatistics: {
+    identity: number;
+    leftCoverage: number;
+    rightCoverage: number;
+    alignedResidues: number;
+    gaps: number;
+  };
+  qualityWarnings: AlignmentQualityWarning[];
   fullLength: {
     leftAligned: string;
     rightAligned: string;

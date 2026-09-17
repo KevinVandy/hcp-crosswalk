@@ -29,8 +29,16 @@ import type {
   AlignmentChangeType,
   NormalizedAlignmentColumn,
 } from "@/lib/comparison-view";
-import type { ComparisonRow, PairAlignmentRescue } from "@/lib/domain";
-import { isAlignmentResultCurrent } from "@shared/alignment-rescue";
+import type {
+  ComparisonProject,
+  ComparisonRow,
+  PairAlignmentRescue,
+} from "@/lib/domain";
+import {
+  isAlignmentResultCurrent,
+  summarizeSavedAlignment,
+} from "@shared/alignment-rescue";
+import { alignmentQualityWarnings } from "@shared/alignment-quality";
 import { toast } from "sonner";
 import {
   Select,
@@ -75,12 +83,42 @@ function methodLabel(method: "sensitive-blast" | "peptide-anchored") {
   return method === "sensitive-blast" ? "Sensitive BLAST" : "Peptide-anchored";
 }
 
+const parameterLabels: Record<string, string> = {
+  task: "Task",
+  matrix: "Matrix",
+  wordSize: "Word size",
+  gapOpen: "Gap open",
+  gapExtend: "Gap extend",
+  seg: "Low-complexity filter",
+  compositionBasedStatistics: "Composition statistics",
+  eValue: "E-value threshold",
+  maximumTargetSequences: "Maximum targets",
+  useSmithWatermanTraceback: "Smith–Waterman traceback",
+  terminalGapPenalty: "Terminal gap penalty",
+  anchorType: "Anchors",
+};
+
+function directionLabel(
+  direction: "old-to-new" | "new-to-old" | "pairwise" | undefined,
+  labels: { old: string; new: string },
+  sensitive: boolean,
+) {
+  if (sensitive || direction === "pairwise")
+    return `${labels.old} query → ${labels.new} subject`;
+  if (direction === "old-to-new")
+    return `${labels.old} query → ${labels.new} database`;
+  if (direction === "new-to-old")
+    return `${labels.new} query → ${labels.old} database`;
+  return "No BLAST direction recorded";
+}
+
 export function SequenceAlignment({
   row,
   rescue,
   onRunRescue,
   onSavePreferred,
   onExportFigure,
+  standardEngine,
   databaseLabels = { old: "Old", new: "New" },
 }: {
   row: ComparisonRow;
@@ -92,6 +130,7 @@ export function SequenceAlignment({
     suggestedFileName: string,
   ) => Promise<boolean>;
   databaseLabels?: { old: string; new: string };
+  standardEngine?: ComparisonProject["engine"];
 }) {
   const [view, setView] = useState<"refined" | "blast" | "diff">("refined");
   const [zoom, setZoom] = useState(100);
@@ -141,6 +180,44 @@ export function SequenceAlignment({
   }, [row, selectedResult, view]);
   const refined = useMemo(() => buildRefinedAlignment(row), [row]);
   const displayWarnings = selectedResult?.warnings ?? refined.warnings;
+  const completeStatistics = useMemo(
+    () =>
+      selectedResult?.statistics ??
+      summarizeSavedAlignment(row, refined.oldAligned, refined.newAligned),
+    [refined.newAligned, refined.oldAligned, row, selectedResult],
+  );
+  const qualityWarnings = useMemo(
+    () =>
+      alignmentQualityWarnings(
+        displayMetrics,
+        completeStatistics,
+        row.peptideMetrics.sharedSequences.length,
+      ),
+    [completeStatistics, displayMetrics, row.peptideMetrics.sharedSequences],
+  );
+  const methodName = selectedResult
+    ? methodLabel(selectedResult.method)
+    : row.exact
+      ? "Exact full-sequence comparison"
+      : "Standard database-search BLAST";
+  const methodDescription = selectedResult
+    ? selectedResult.method === "sensitive-blast"
+      ? "A dedicated, more permissive BLASTP comparison is run for this pair. Its selected HSPs are then used as anchors for a complete display; compatible shared-peptide anchors and deterministic affine-gap refinement can add residue pairs outside the BLAST HSPs."
+      : "Uniquely placed shared detected peptides are fixed as experimental anchors. HCP Crosswalk applies a deterministic BLOSUM62 affine-gap alignment between anchors with unpenalized terminal gaps. This method does not run BLAST."
+    : row.exact
+      ? "The representative protein sequences are identical across their complete lengths; BLAST candidate searching was not required for this pair."
+      : "This pair was found during the database-wide BLASTP candidate search. Raw metrics use a deterministic nonoverlapping HSP chain; the complete display subsequently fills terminal and intervening regions without changing those raw HSP metrics.";
+  const methodParameters = selectedResult?.parameters ??
+    standardEngine?.parameters ?? {
+      method: row.exact ? "exact sequence" : "recorded with project",
+    };
+  const methodVersion =
+    selectedResult?.engineVersion ?? standardEngine?.version;
+  const metricDirection = directionLabel(
+    displayMetrics?.metricDirection,
+    databaseLabels,
+    selectedResult?.method === "sensitive-blast",
+  );
 
   const exportSvg = async () => {
     if (!sides.oldProtein || !sides.newProtein) return;
@@ -346,15 +423,16 @@ export function SequenceAlignment({
                 <Badge>Recommended from latest run</Badge>
               )}
               <Badge variant="outline">
-                {formatNumber(selectedResult.statistics.identity, 1)}% identity
+                {formatNumber(selectedResult.statistics.identity, 1)}%
+                complete-display identity
               </Badge>
               <Badge variant="outline">
-                {formatNumber(selectedResult.statistics.oldCoverage, 1)}% Old
-                coverage
+                {formatNumber(selectedResult.statistics.oldCoverage, 1)}%{" "}
+                {databaseLabels.old} complete coverage
               </Badge>
               <Badge variant="outline">
-                {formatNumber(selectedResult.statistics.newCoverage, 1)}% New
-                coverage
+                {formatNumber(selectedResult.statistics.newCoverage, 1)}%{" "}
+                {databaseLabels.new} complete coverage
               </Badge>
               <Badge variant="outline">
                 {selectedResult.statistics.sharedPeptidesAligned} shared
@@ -400,6 +478,116 @@ export function SequenceAlignment({
           </div>
         ) : null}
       </div>
+      <div className="rounded-xl border bg-card p-4">
+        <div className="flex flex-col justify-between gap-2 md:flex-row md:items-start">
+          <div>
+            <p className="text-sm font-semibold">{methodName}</p>
+            <p className="mt-1 max-w-4xl text-xs leading-5 text-muted-foreground">
+              {methodDescription}
+            </p>
+          </div>
+          {methodVersion && (
+            <Badge variant="outline" className="shrink-0">
+              BLAST {methodVersion}
+            </Badge>
+          )}
+        </div>
+        <p className="mt-3 text-xs">
+          <span className="font-medium">Direction:</span> {metricDirection}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {Object.entries(methodParameters).map(([key, value]) => (
+            <Badge key={key} variant="outline" className="font-normal">
+              {parameterLabels[key] ?? key}: {String(value)}
+            </Badge>
+          ))}
+        </div>
+
+        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+          {displayMetrics ? (
+            <div className="rounded-lg border bg-muted/10 p-3">
+              <p className="text-xs font-semibold">
+                {row.exact ? "Exact-sequence metrics" : "BLAST HSP metrics"}
+              </p>
+              <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                {row.exact
+                  ? "Calculated from the identical complete representative sequences."
+                  : "Calculated only across the selected BLAST high-scoring segment chain."}
+              </p>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="block font-semibold">
+                    {formatNumber(displayMetrics.identity, 1)}%
+                  </span>
+                  identity
+                </div>
+                <div>
+                  <span className="block font-semibold">
+                    {formatNumber(displayMetrics.oldCoverage, 1)}%
+                  </span>
+                  {databaseLabels.old} coverage
+                </div>
+                <div>
+                  <span className="block font-semibold">
+                    {formatNumber(displayMetrics.newCoverage, 1)}%
+                  </span>
+                  {databaseLabels.new} coverage
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border bg-muted/10 p-3 text-xs text-muted-foreground">
+              This peptide-anchored method has no underlying BLAST HSP metric
+              set.
+            </div>
+          )}
+          <div className="rounded-lg border bg-muted/10 p-3">
+            <p className="text-xs font-semibold">Complete-display metrics</p>
+            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+              Recalculated across residue pairs in the complete displayed
+              alignment; these values can differ substantially from BLAST.
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+              <div>
+                <span className="block font-semibold">
+                  {formatNumber(completeStatistics.identity, 1)}%
+                </span>
+                identity
+              </div>
+              <div>
+                <span className="block font-semibold">
+                  {formatNumber(completeStatistics.oldCoverage, 1)}%
+                </span>
+                {databaseLabels.old} coverage
+              </div>
+              <div>
+                <span className="block font-semibold">
+                  {formatNumber(completeStatistics.newCoverage, 1)}%
+                </span>
+                {databaseLabels.new} coverage
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {completeStatistics.gaps.toLocaleString()} gap columns ·{" "}
+              {completeStatistics.sharedPeptidesAligned} of{" "}
+              {row.peptideMetrics.sharedSequences.length} shared peptides at
+              recorded coordinates
+            </p>
+          </div>
+        </div>
+      </div>
+      {qualityWarnings.map((warning) => (
+        <Alert
+          key={warning.code}
+          className="border-amber-300/70 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30"
+        >
+          <AlertTitle>{warning.title}</AlertTitle>
+          <AlertDescription>
+            {warning.message} This advisory does not reject the result, alter
+            its recommendation, or change reconciliation.
+          </AlertDescription>
+        </Alert>
+      ))}
       <div className="rounded-xl border bg-muted/20 p-4">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
           <div>

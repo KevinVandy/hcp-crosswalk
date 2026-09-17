@@ -1226,8 +1226,8 @@ describe("dual-source comparison detail", () => {
 
     expect(screen.getByText("OLD-ACCESSION")).toBeTruthy();
     expect(screen.getByText("NEW-ACCESSION")).toBeTruthy();
-    expect(screen.getByText("Old coverage")).toBeTruthy();
-    expect(screen.getByText("New coverage")).toBeTruthy();
+    expect(screen.getAllByText("Old coverage").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("New coverage").length).toBeGreaterThan(0);
     expect(screen.getByText("Shared detected peptides")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Equivalent" })).toBeTruthy();
   });
@@ -1453,7 +1453,8 @@ describe("dual-source comparison detail", () => {
       />,
     );
 
-    expect(screen.getByText("Sensitive BLAST")).toBeTruthy();
+    expect(screen.getAllByText("Sensitive BLAST").length).toBeGreaterThan(0);
+    expect(screen.getByText("Complete-display metrics")).toBeTruthy();
     expect(screen.getByText("Opens first")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Run alignment rescue" }),

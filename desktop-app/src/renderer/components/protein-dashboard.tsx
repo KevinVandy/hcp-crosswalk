@@ -1242,6 +1242,7 @@ export function ProteinDashboard({
         onAlignmentRescue={legacyReadOnly ? undefined : onAlignmentRescue}
         onPreferredAlignment={legacyReadOnly ? undefined : onPreferredAlignment}
         databaseLabels={databaseLabels}
+        alignmentEngine={project.engine}
       />
     </main>
   );

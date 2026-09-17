@@ -10,6 +10,8 @@ Version 0.7.2 adds scoped and field-specific FASTA searching, contains/starts-wi
 
 Version 0.7.3 makes each reconciliation Peptide Evidence table directly copyable as an Excel-ready, tab-delimited table. It also exports the currently viewed complete sequence alignment as a publication-quality SVG figure with database labels, accessions, metrics, residue annotations, gaps, and detected-peptide underlines. SVG output is vector-based and remains sharp when resized for presentations or journal figures.
 
+Version 0.7.4 is a backward-compatible alignment-transparency update. Project inspection and FASTA Explorer now explain the active alignment method, parameters, and query direction and distinguish metrics calculated from selected BLAST HSPs from metrics recalculated across the complete displayed alignment. Nonbinding warnings identify an identity decrease of at least 20 percentage points after complete-sequence refinement, alignments with at least 25 gap columns and 35% gap-containing display columns, and project alignments in which not all shared detected peptide sequences align at their recorded coordinates. These warnings do not rerun, reject, recommend, or save an alignment and do not change candidate generation or reconciliation.
+
 ## Development
 
 ```bash

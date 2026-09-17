@@ -5,6 +5,7 @@ import type {
   ComparisonRow,
   PairAlignmentRescue,
 } from "./domain";
+import { summarizeAlignmentStrings } from "./alignment-quality";
 
 export const alignmentRescueAlgorithmVersion = "1.0" as const;
 
@@ -53,12 +54,13 @@ export function summarizeSavedAlignment(
   oldAligned: string,
   newAligned: string,
 ): AlignmentRescueStatistics {
+  const summary = summarizeAlignmentStrings(
+    oldAligned,
+    newAligned,
+    row.oldProtein?.length ?? 0,
+    row.newProtein?.length ?? 0,
+  );
   const length = Math.max(oldAligned.length, newAligned.length);
-  let alignedResidues = 0;
-  let exactResidues = 0;
-  let gaps = 0;
-  let pairedOldResidues = 0;
-  let pairedNewResidues = 0;
   let oldPosition = 0;
   let newPosition = 0;
   const alignedPairs = new Set<string>();
@@ -67,13 +69,8 @@ export function summarizeSavedAlignment(
     const newResidue = newAligned[index] ?? "-";
     if (oldResidue !== "-") oldPosition += 1;
     if (newResidue !== "-") newPosition += 1;
-    if (oldResidue === "-" || newResidue === "-") gaps += 1;
-    else {
-      alignedResidues += 1;
-      pairedOldResidues += 1;
-      pairedNewResidues += 1;
+    if (oldResidue !== "-" && newResidue !== "-") {
       alignedPairs.add(`${oldPosition}:${newPosition}`);
-      if (oldResidue === newResidue) exactResidues += 1;
     }
   }
   const sharedPeptidesAligned = row.peptideMetrics.sharedSequences.filter(
@@ -94,16 +91,7 @@ export function summarizeSavedAlignment(
     },
   ).length;
   return {
-    identity: alignedResidues ? (exactResidues / alignedResidues) * 100 : 0,
-    alignedResidues,
-    exactResidues,
-    gaps,
-    oldCoverage: row.oldProtein?.length
-      ? (pairedOldResidues / row.oldProtein.length) * 100
-      : 0,
-    newCoverage: row.newProtein?.length
-      ? (pairedNewResidues / row.newProtein.length) * 100
-      : 0,
+    ...summary,
     sharedPeptidesAligned,
   };
 }

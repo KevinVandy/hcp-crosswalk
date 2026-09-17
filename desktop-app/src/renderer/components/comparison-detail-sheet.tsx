@@ -35,6 +35,7 @@ import {
   normalizeComparisonSides,
 } from "@/lib/comparison-view";
 import type {
+  ComparisonProject,
   ComparisonRow,
   ExclusionRequest,
   PairDisposition,
@@ -231,6 +232,7 @@ export function ComparisonDetailSheet({
   onAlignmentRescue,
   onPreferredAlignment,
   onExportAlignmentFigure,
+  alignmentEngine,
   databaseLabels = { old: "Old", new: "New" },
 }: {
   row?: ComparisonRow;
@@ -253,6 +255,7 @@ export function ComparisonDetailSheet({
     contents: string,
     suggestedFileName: string,
   ) => Promise<boolean>;
+  alignmentEngine?: ComparisonProject["engine"];
   databaseLabels?: { old: string; new: string };
 }) {
   const [draftNote, setDraftNote] = useState("");
@@ -703,6 +706,7 @@ export function ComparisonDetailSheet({
                       <SequenceAlignment
                         row={row}
                         databaseLabels={databaseLabels}
+                        standardEngine={alignmentEngine}
                         onExportFigure={onExportAlignmentFigure}
                         rescue={alignmentRescue}
                         onRunRescue={

@@ -318,7 +318,7 @@ function SequenceLine({
   );
 }
 
-function AlignmentView({
+export function AlignmentView({
   alignment,
   labels,
 }: {
@@ -340,6 +340,18 @@ function AlignmentView({
     [rightFullSequence, alignment.right.detectedPeptides],
   );
   const chunks = [];
+  const parameterLabel = (key: string) =>
+    ({
+      task: "Task",
+      matrix: "Matrix",
+      wordSize: "Word size",
+      gapOpen: "Gap open",
+      gapExtend: "Gap extend",
+      seg: "Low-complexity filter",
+      compositionBasedStatistics: "Composition statistics",
+      eValue: "E-value threshold",
+      useSmithWatermanTraceback: "Smith–Waterman traceback",
+    })[key] ?? key;
   for (
     let offset = 0;
     offset < alignment.fullLength.leftAligned.length;
@@ -426,6 +438,100 @@ function AlignmentView({
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
+        <div className="rounded-lg border bg-muted/15 p-4 text-xs">
+          <p className="font-semibold">{alignment.method.name}</p>
+          <p className="mt-1 leading-5 text-muted-foreground">
+            A dedicated BLASTP comparison is run for only these two FASTA
+            records. BLAST HSP statistics describe the selected local alignment
+            segments. HCP Crosswalk then fills terminal and intervening regions
+            for the complete display without changing the underlying BLAST
+            result.
+          </p>
+          <p className="mt-2">
+            <span className="font-medium">Direction:</span>{" "}
+            <span className="font-mono">{alignment.method.queryAccession}</span>{" "}
+            query →{" "}
+            <span className="font-mono">
+              {alignment.method.subjectAccession}
+            </span>{" "}
+            subject
+          </p>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {Object.entries(alignment.method.parameters).map(([key, value]) => (
+              <Badge key={key} variant="outline" className="font-normal">
+                {parameterLabel(key)}: {String(value)}
+              </Badge>
+            ))}
+          </div>
+        </div>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="rounded-lg border p-4">
+            <p className="text-xs font-semibold">BLAST HSP metrics</p>
+            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+              Calculated only across the selected BLAST high-scoring segment
+              chain.
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+              <div>
+                <span className="block font-semibold">
+                  {alignment.identity.toFixed(1)}%
+                </span>
+                identity
+              </div>
+              <div>
+                <span className="block font-semibold">
+                  {alignment.leftCoverage.toFixed(1)}%
+                </span>
+                {labels[alignment.left.side]} coverage
+              </div>
+              <div>
+                <span className="block font-semibold">
+                  {alignment.rightCoverage.toFixed(1)}%
+                </span>
+                {labels[alignment.right.side]} coverage
+              </div>
+            </div>
+          </div>
+          <div className="rounded-lg border p-4">
+            <p className="text-xs font-semibold">Complete-display metrics</p>
+            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+              Recalculated across residue pairs in the complete displayed
+              alignment; these values can differ substantially from BLAST.
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+              <div>
+                <span className="block font-semibold">
+                  {alignment.completeStatistics.identity.toFixed(1)}%
+                </span>
+                identity
+              </div>
+              <div>
+                <span className="block font-semibold">
+                  {alignment.completeStatistics.leftCoverage.toFixed(1)}%
+                </span>
+                {labels[alignment.left.side]} coverage
+              </div>
+              <div>
+                <span className="block font-semibold">
+                  {alignment.completeStatistics.rightCoverage.toFixed(1)}%
+                </span>
+                {labels[alignment.right.side]} coverage
+              </div>
+            </div>
+          </div>
+        </div>
+        {alignment.qualityWarnings.map((warning) => (
+          <Alert
+            key={warning.code}
+            className="border-amber-300/70 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30"
+          >
+            <AlertTitle>{warning.title}</AlertTitle>
+            <AlertDescription>
+              {warning.message} This advisory does not reject the alignment or
+              change reconciliation.
+            </AlertDescription>
+          </Alert>
+        ))}
         {alignment.fullLength.warnings.map((warning) => (
           <Alert key={warning}>
             <AlertTitle>Display note</AlertTitle>

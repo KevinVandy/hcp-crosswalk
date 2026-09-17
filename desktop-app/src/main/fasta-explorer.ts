@@ -21,8 +21,15 @@ import {
   type ParsedFasta,
   parseFasta,
 } from "../worker/proteinpilot";
-import { runSensitivePairAlignment } from "../worker/blast";
+import {
+  runSensitivePairAlignment,
+  sensitiveBlastParameters,
+} from "../worker/blast";
 import { buildFullLengthBlastAlignment } from "../shared/refined-alignment";
+import {
+  alignmentQualityWarnings,
+  summarizeAlignmentStrings,
+} from "../shared/alignment-quality";
 
 type DetectedEvidence = Map<string, string[]>;
 type InternalSession = {
@@ -268,6 +275,16 @@ export async function alignFastaExplorer(input: {
       result.metrics.selectedHspIds.includes(hsp.id),
     ),
   );
+  const complete = summarizeAlignmentStrings(
+    fullLength.oldAligned,
+    fullLength.newAligned,
+    left.sequence.length,
+    right.sequence.length,
+  );
+  const completeWithPeptides = {
+    ...complete,
+    sharedPeptidesAligned: 0,
+  };
   return {
     left: publicEntry(session, input.left.side, left),
     right: publicEntry(session, input.right.side, right),
@@ -277,6 +294,24 @@ export async function alignFastaExplorer(input: {
     rightCoverage: result.metrics.newCoverage,
     eValue: result.metrics.eValue,
     bitScore: result.metrics.bitScore,
+    method: {
+      name: "Sensitive pairwise BLAST",
+      queryAccession: left.accession,
+      subjectAccession: right.accession,
+      parameters: sensitiveBlastParameters,
+    },
+    completeStatistics: {
+      identity: complete.identity,
+      leftCoverage: complete.oldCoverage,
+      rightCoverage: complete.newCoverage,
+      alignedResidues: complete.alignedResidues,
+      gaps: complete.gaps,
+    },
+    qualityWarnings: alignmentQualityWarnings(
+      result.metrics,
+      completeWithPeptides,
+      0,
+    ),
     fullLength: {
       leftAligned: fullLength.oldAligned,
       rightAligned: fullLength.newAligned,

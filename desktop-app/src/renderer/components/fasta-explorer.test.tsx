@@ -9,8 +9,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 
-import { FastaExplorer } from "./fasta-explorer";
-import type { DesktopApi } from "@shared/ipc";
+import { AlignmentView, FastaExplorer } from "./fasta-explorer";
+import type { DesktopApi, FastaExplorerAlignment } from "@shared/ipc";
 
 afterEach(() => cleanup());
 
@@ -115,4 +115,67 @@ it("loads and searches two FASTA files in standalone mode", async () => {
       termMode: "any",
     }),
   );
+});
+
+it("distinguishes BLAST HSP and complete-display FASTA metrics", () => {
+  const entry = (side: "old" | "new", accession: string) => ({
+    side,
+    accession,
+    identifier: accession,
+    name: accession,
+    description: accession,
+    length: 6,
+    detected: false,
+    detectedPeptides: [],
+  });
+  const alignment: FastaExplorerAlignment = {
+    left: entry("old", "G3IA12"),
+    right: entry("new", "A0A8C2MC57"),
+    identity: 84.1,
+    positiveSimilarity: 90,
+    leftCoverage: 53.2,
+    rightCoverage: 31.8,
+    eValue: 1e-20,
+    bitScore: 200,
+    method: {
+      name: "Sensitive pairwise BLAST",
+      queryAccession: "G3IA12",
+      subjectAccession: "A0A8C2MC57",
+      parameters: { matrix: "BLOSUM45", wordSize: 2 },
+    },
+    completeStatistics: {
+      identity: 14.4,
+      leftCoverage: 79.3,
+      rightCoverage: 48.2,
+      alignedResidues: 5,
+      gaps: 1,
+    },
+    qualityWarnings: [
+      {
+        code: "identity-divergence",
+        title: "BLAST and complete-display identity differ substantially",
+        message: "Inspect the complete alignment.",
+      },
+    ],
+    fullLength: {
+      leftAligned: "AB-CDE",
+      rightAligned: "ABXCDE",
+      warnings: [],
+    },
+    hsps: [],
+  };
+  render(
+    <AlignmentView
+      alignment={alignment}
+      labels={{ old: "UniProt Old", new: "UniProt New" }}
+    />,
+  );
+
+  expect(screen.getByText("BLAST HSP metrics")).toBeTruthy();
+  expect(screen.getByText("Complete-display metrics")).toBeTruthy();
+  expect(screen.getAllByText(/G3IA12/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/BLOSUM45/)).toBeTruthy();
+  expect(
+    screen.getByText(/This advisory does not reject the alignment/),
+  ).toBeTruthy();
 });
