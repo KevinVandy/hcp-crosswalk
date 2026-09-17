@@ -10,6 +10,8 @@ const SEQUENCE_X = 178;
 const CHARACTER_WIDTH = 12.4;
 const RESIDUES_PER_LINE = 70;
 const BLOCK_HEIGHT = 94;
+export const OLD_PEPTIDE_COLOR = "#C62828";
+export const NEW_PEPTIDE_COLOR = "#1565C0";
 
 function escapeXml(value: string) {
   return value
@@ -81,7 +83,16 @@ export type AlignmentFigureOptions = {
   databaseLabels: { old: string; new: string };
   resultLabel: string;
   viewLabel: string;
-  metrics?: PairMetrics;
+  metrics?: Pick<
+    PairMetrics,
+    "identity" | "positiveSimilarity" | "oldCoverage" | "newCoverage"
+  >;
+  completeMetrics?: {
+    identity: number;
+    oldCoverage: number;
+    newCoverage: number;
+    gaps: number;
+  };
 };
 
 export function buildAlignmentFigureSvg({
@@ -92,6 +103,7 @@ export function buildAlignmentFigureSvg({
   resultLabel,
   viewLabel,
   metrics,
+  completeMetrics,
 }: AlignmentFigureOptions) {
   const oldGroupLines = wrapText(
     proteinGroupLabel(databaseLabels.old, oldProtein),
@@ -100,7 +112,10 @@ export function buildAlignmentFigureSvg({
     proteinGroupLabel(databaseLabels.new, newProtein),
   );
   const metadataLines = [...oldGroupLines, ...newGroupLines];
-  const headerHeight = 142 + metadataLines.length * 18;
+  const metricLineCount = completeMetrics ? 2 : 1;
+  const metadataStartY = 87 + metricLineCount * 20;
+  const legendY = metadataStartY + metadataLines.length * 18 + 11;
+  const headerHeight = legendY + 26;
   const lineCount = Math.max(
     1,
     Math.ceil(alignment.columns.length / RESIDUES_PER_LINE),
@@ -115,20 +130,25 @@ export function buildAlignmentFigureSvg({
     `<style>text{font-family:Arial,Helvetica,sans-serif;fill:#111827}.mono{font-family:"Courier New",Courier,monospace}.label{font-size:13px;font-weight:700}.sequence{font-size:16px;font-weight:600}.annotation{font-size:15px;font-weight:700}.small{font-size:12px}.metadata{font-size:13px}.muted{fill:#4b5563}</style>`,
     `<text x="24" y="34" font-size="22" font-weight="700">HCP Crosswalk sequence alignment</text>`,
     `<text x="24" y="59" class="metadata"><tspan font-weight="700">Result:</tspan> ${escapeXml(resultLabel)} · ${escapeXml(viewLabel)}</text>`,
-    `<text x="24" y="80" class="metadata"><tspan font-weight="700">Identity:</tspan> ${formatMetric(metrics?.identity, "%")} · <tspan font-weight="700">Positive similarity:</tspan> ${formatMetric(metrics?.positiveSimilarity, "%")} · <tspan font-weight="700">${escapeXml(databaseLabels.old)} coverage:</tspan> ${formatMetric(metrics?.oldCoverage, "%")} · <tspan font-weight="700">${escapeXml(databaseLabels.new)} coverage:</tspan> ${formatMetric(metrics?.newCoverage, "%")}</text>`,
+    `<text x="24" y="80" class="metadata"><tspan font-weight="700">${completeMetrics ? "BLAST HSP — " : ""}Identity:</tspan> ${formatMetric(metrics?.identity, "%")} · <tspan font-weight="700">Positive similarity:</tspan> ${formatMetric(metrics?.positiveSimilarity, "%")} · <tspan font-weight="700">${escapeXml(databaseLabels.old)} coverage:</tspan> ${formatMetric(metrics?.oldCoverage, "%")} · <tspan font-weight="700">${escapeXml(databaseLabels.new)} coverage:</tspan> ${formatMetric(metrics?.newCoverage, "%")}</text>`,
   ];
+
+  if (completeMetrics) {
+    parts.push(
+      `<text x="24" y="100" class="metadata"><tspan font-weight="700">Complete display — Identity:</tspan> ${formatMetric(completeMetrics.identity, "%")} · <tspan font-weight="700">${escapeXml(databaseLabels.old)} coverage:</tspan> ${formatMetric(completeMetrics.oldCoverage, "%")} · <tspan font-weight="700">${escapeXml(databaseLabels.new)} coverage:</tspan> ${formatMetric(completeMetrics.newCoverage, "%")} · <tspan font-weight="700">Gap columns:</tspan> ${completeMetrics.gaps.toLocaleString("en-US")}</text>`,
+    );
+  }
 
   metadataLines.forEach((line, index) => {
     parts.push(
-      `<text x="24" y="${105 + index * 18}" class="metadata">${escapeXml(line)}</text>`,
+      `<text x="24" y="${metadataStartY + index * 18}" class="metadata">${escapeXml(line)}</text>`,
     );
   });
-  const legendY = 116 + metadataLines.length * 18;
   parts.push(
     `<text x="24" y="${legendY}" class="small muted">| identical residue</text>`,
     `<text x="158" y="${legendY}" class="small" fill="#9f1239">· substitution</text>`,
-    `<line x1="284" y1="${legendY - 4}" x2="314" y2="${legendY - 4}" stroke="#047857" stroke-width="3"/><text x="321" y="${legendY}" class="small">${escapeXml(databaseLabels.old)} detected peptide</text>`,
-    `<line x1="515" y1="${legendY - 4}" x2="545" y2="${legendY - 4}" stroke="#0369a1" stroke-width="3"/><text x="552" y="${legendY}" class="small">${escapeXml(databaseLabels.new)} detected peptide</text>`,
+    `<line x1="284" y1="${legendY - 4}" x2="314" y2="${legendY - 4}" stroke="${OLD_PEPTIDE_COLOR}" stroke-width="3"/><text x="321" y="${legendY}" class="small">${escapeXml(databaseLabels.old)} detected peptide</text>`,
+    `<line x1="515" y1="${legendY - 4}" x2="545" y2="${legendY - 4}" stroke="${NEW_PEPTIDE_COLOR}" stroke-width="3"/><text x="552" y="${legendY}" class="small">${escapeXml(databaseLabels.new)} detected peptide</text>`,
   );
 
   for (let lineIndex = 0; lineIndex < lineCount; lineIndex += 1) {
@@ -157,9 +177,9 @@ export function buildAlignmentFigureSvg({
     }
 
     parts.push(
-      `<text x="${LABEL_X}" y="${y}" class="label">${escapeXml(databaseLabels.old)} ${oldRange?.start ?? "—"}</text>`,
+      `<text x="${LABEL_X}" y="${y}" class="label">${escapeXml(oldProtein.accessions[0] ?? databaseLabels.old)} ${oldRange?.start ?? "—"}</text>`,
       `<text x="${SEQUENCE_X + columns.length * CHARACTER_WIDTH + 10}" y="${y}" class="mono small muted">${oldRange?.end ?? ""}</text>`,
-      `<text x="${LABEL_X}" y="${y + 50}" class="label">${escapeXml(databaseLabels.new)} ${newRange?.start ?? "—"}</text>`,
+      `<text x="${LABEL_X}" y="${y + 50}" class="label">${escapeXml(newProtein.accessions[0] ?? databaseLabels.new)} ${newRange?.start ?? "—"}</text>`,
       `<text x="${SEQUENCE_X + columns.length * CHARACTER_WIDTH + 10}" y="${y + 50}" class="mono small muted">${newRange?.end ?? ""}</text>`,
     );
     columns.forEach((column, index) => {
@@ -190,12 +210,12 @@ export function buildAlignmentFigureSvg({
     });
     for (const segment of segments(columns, (column) => column.oldPeptide)) {
       parts.push(
-        `<line x1="${SEQUENCE_X + segment.start * CHARACTER_WIDTH}" y1="${y + 5}" x2="${SEQUENCE_X + (segment.start + segment.length) * CHARACTER_WIDTH - 2}" y2="${y + 5}" stroke="#047857" stroke-width="3"/>`,
+        `<line x1="${SEQUENCE_X + segment.start * CHARACTER_WIDTH}" y1="${y + 5}" x2="${SEQUENCE_X + (segment.start + segment.length) * CHARACTER_WIDTH - 2}" y2="${y + 5}" stroke="${OLD_PEPTIDE_COLOR}" stroke-width="3"/>`,
       );
     }
     for (const segment of segments(columns, (column) => column.newPeptide)) {
       parts.push(
-        `<line x1="${SEQUENCE_X + segment.start * CHARACTER_WIDTH}" y1="${y + 55}" x2="${SEQUENCE_X + (segment.start + segment.length) * CHARACTER_WIDTH - 2}" y2="${y + 55}" stroke="#0369a1" stroke-width="3"/>`,
+        `<line x1="${SEQUENCE_X + segment.start * CHARACTER_WIDTH}" y1="${y + 55}" x2="${SEQUENCE_X + (segment.start + segment.length) * CHARACTER_WIDTH - 2}" y2="${y + 55}" stroke="${NEW_PEPTIDE_COLOR}" stroke-width="3"/>`,
       );
     }
     parts.push(
@@ -204,7 +224,7 @@ export function buildAlignmentFigureSvg({
   }
 
   parts.push(
-    `<text x="24" y="${figureHeight - 24}" class="small muted">Generated by HCP Crosswalk v0.7.4. Vector SVG; complete alignment shown at 70 aligned positions per line.</text>`,
+    `<text x="24" y="${figureHeight - 24}" class="small muted">Generated by HCP Crosswalk v0.7.5. Vector SVG; complete alignment shown at 70 aligned positions per line.</text>`,
     `</svg>`,
   );
   return parts.join("\n");

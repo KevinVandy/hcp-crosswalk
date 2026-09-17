@@ -105,6 +105,8 @@ export function FullSequenceDialog({
       .find((column) => column.newPosition != null)?.newPosition ?? "—";
   const residueWidth = Math.max(7, zoom * 0.11);
   const fontSize = Math.max(7, zoom * 0.105);
+  const oldLineLabel = oldProtein?.accessions[0] ?? "Old";
+  const newLineLabel = newProtein?.accessions[0] ?? "New";
 
   const oldPeptideSegments = useMemo(
     () => booleanSegments(alignment.columns, (column) => column.oldPeptide),
@@ -222,8 +224,8 @@ export function FullSequenceDialog({
             underline &&
               peptide &&
               (sequence === "old"
-                ? "border-b-2 border-emerald-500"
-                : "border-b-2 border-sky-500"),
+                ? "border-b-2 border-[#C62828] dark:border-[#EF5350]"
+                : "border-b-2 border-[#1565C0] dark:border-[#64B5F6]"),
           )}
           style={{ width: residueWidth }}
         >
@@ -329,7 +331,7 @@ export function FullSequenceDialog({
             onClick={() => {
               const element = scrollRef.current;
               if (!element) return;
-              const available = Math.max(1, element.clientWidth - 120);
+              const available = Math.max(1, element.clientWidth - 160);
               changeZoom(
                 Math.max(50, Math.min(250, available / alignmentLength / 0.11)),
               );
@@ -351,19 +353,19 @@ export function FullSequenceDialog({
             style={{ fontSize, lineHeight: 1.25 }}
           >
             <div className="flex">
-              <span className="sticky left-0 z-10 w-28 shrink-0 bg-background/95 pr-4 text-right text-muted-foreground backdrop-blur">
-                Old {oldViewportPosition}
+              <span className="sticky left-0 z-10 w-36 shrink-0 truncate bg-background/95 pr-4 text-right font-semibold text-muted-foreground backdrop-blur">
+                {oldLineLabel} {oldViewportPosition}
               </span>
               <span className="flex">{renderResidues("old")}</span>
             </div>
             <div className="flex">
-              <span className="sticky left-0 z-10 w-28 shrink-0 bg-background/95 pr-4 text-right text-[9px] text-emerald-700 backdrop-blur dark:text-emerald-300">
-                Old peptides
+              <span className="sticky left-0 z-10 w-36 shrink-0 truncate bg-background/95 pr-4 text-right text-[9px] text-[#C62828] backdrop-blur dark:text-[#EF5350]">
+                {oldLineLabel} peptides
               </span>
               <span className="flex">{renderResidues("old", true)}</span>
             </div>
             <div className="flex">
-              <span className="sticky left-0 z-10 w-28 shrink-0 bg-background/95 backdrop-blur" />
+              <span className="sticky left-0 z-10 w-36 shrink-0 bg-background/95 backdrop-blur" />
               <span
                 className="flex"
                 aria-label="Full sequence alignment annotation"
@@ -393,14 +395,14 @@ export function FullSequenceDialog({
               </span>
             </div>
             <div className="flex">
-              <span className="sticky left-0 z-10 w-28 shrink-0 bg-background/95 pr-4 text-right text-muted-foreground backdrop-blur">
-                New {newViewportPosition}
+              <span className="sticky left-0 z-10 w-36 shrink-0 truncate bg-background/95 pr-4 text-right font-semibold text-muted-foreground backdrop-blur">
+                {newLineLabel} {newViewportPosition}
               </span>
               <span className="flex">{renderResidues("new")}</span>
             </div>
             <div className="flex">
-              <span className="sticky left-0 z-10 w-28 shrink-0 bg-background/95 pr-4 text-right text-[9px] text-sky-700 backdrop-blur dark:text-sky-300">
-                New peptides
+              <span className="sticky left-0 z-10 w-36 shrink-0 truncate bg-background/95 pr-4 text-right text-[9px] text-[#1565C0] backdrop-blur dark:text-[#64B5F6]">
+                {newLineLabel} peptides
               </span>
               <span className="flex">{renderResidues("new", true)}</span>
             </div>
@@ -493,12 +495,12 @@ export function FullSequenceDialog({
               ))}
             {renderMinimapSegments(
               oldPeptideSegments,
-              "bg-emerald-500/90",
+              "bg-[#C62828]",
               "1.6rem",
             )}
             {renderMinimapSegments(
               newPeptideSegments,
-              "bg-sky-500/90",
+              "bg-[#1565C0]",
               "2.3rem",
             )}
             <span
@@ -521,11 +523,11 @@ export function FullSequenceDialog({
             <span className="text-sky-600 dark:text-sky-300">
               ■ Only in New
             </span>
-            <span className="text-emerald-600 dark:text-emerald-300">
-              ━ Old peptide
+            <span className="text-[#C62828] dark:text-[#EF5350]">
+              ━ {oldLineLabel} peptide
             </span>
-            <span className="text-sky-600 dark:text-sky-300">
-              ━ New peptide
+            <span className="text-[#1565C0] dark:text-[#64B5F6]">
+              ━ {newLineLabel} peptide
             </span>
           </div>
         </div>

@@ -5,6 +5,7 @@ import {
   Check,
   ClipboardCopy,
   Dna,
+  Download,
   FileUp,
   GitCompareArrows,
   Eye,
@@ -56,6 +57,9 @@ import {
   cleanDatabaseLabel,
   suggestDatabaseLabel,
 } from "@shared/database-labels";
+import { buildAlignmentFromStrings } from "@/lib/comparison-view";
+import { buildAlignmentFigureSvg } from "@/lib/alignment-svg";
+import type { ProteinGroup } from "@/lib/domain";
 
 type Selection = Pick<
   FastaExplorerEntry,
@@ -291,10 +295,12 @@ function SequenceLine({
   sequence,
   start,
   covered,
+  tone,
 }: {
   sequence: string;
   start: number;
   covered: Set<number>;
+  tone: "left" | "right";
 }) {
   let position = start;
   return (
@@ -306,7 +312,9 @@ function SequenceLine({
             key={index}
             className={
               coordinate && covered.has(coordinate)
-                ? "bg-amber-300/35 font-semibold underline decoration-2 underline-offset-2"
+                ? tone === "left"
+                  ? "font-semibold underline decoration-[#C62828] decoration-[3px] underline-offset-2 dark:decoration-[#EF5350]"
+                  : "font-semibold underline decoration-[#1565C0] decoration-[3px] underline-offset-2 dark:decoration-[#64B5F6]"
                 : undefined
             }
           >
@@ -318,13 +326,59 @@ function SequenceLine({
   );
 }
 
+function explorerProtein(
+  entry: FastaExplorerEntry,
+  alignedSequence: string,
+  side: "old" | "new",
+): ProteinGroup {
+  const sequence = alignedSequence.replaceAll("-", "");
+  const peptides = entry.detectedPeptides.flatMap((peptide, peptideIndex) => {
+    const evidence = [];
+    let found = sequence.indexOf(peptide);
+    let occurrence = 0;
+    while (found >= 0) {
+      evidence.push({
+        key: `${entry.accession}:${peptideIndex}:${occurrence}`,
+        sequence: peptide,
+        modifiedSequence: peptide,
+        start: found + 1,
+        end: found + peptide.length,
+        totalArea: 0,
+        proteotypic: false,
+      });
+      occurrence += 1;
+      found = sequence.indexOf(peptide, found + 1);
+    }
+    return evidence;
+  });
+  return {
+    id: `${side}:${entry.accession}`,
+    side,
+    sequence,
+    length: sequence.length,
+    accessions: [entry.accession],
+    names: entry.name ? [entry.name] : [],
+    descriptions: entry.description ? [entry.description] : [],
+    preferredNames: [],
+    peptides,
+    peptideCount: peptides.length,
+    totalArea: 0,
+  };
+}
+
 export function AlignmentView({
   alignment,
   labels,
+  onExportFigure,
 }: {
   alignment: FastaExplorerAlignment;
   labels: { old: string; new: string };
+  onExportFigure?: (
+    contents: string,
+    suggestedFileName: string,
+  ) => Promise<boolean>;
 }) {
+  const [exporting, setExporting] = useState(false);
   const width = 72;
   const leftFullSequence = alignment.fullLength.leftAligned.replaceAll("-", "");
   const rightFullSequence = alignment.fullLength.rightAligned.replaceAll(
@@ -339,6 +393,84 @@ export function AlignmentView({
     () => peptidePositions(rightFullSequence, alignment.right.detectedPeptides),
     [rightFullSequence, alignment.right.detectedPeptides],
   );
+  const leftProtein = useMemo(
+    () =>
+      explorerProtein(alignment.left, alignment.fullLength.leftAligned, "old"),
+    [alignment.fullLength.leftAligned, alignment.left],
+  );
+  const rightProtein = useMemo(
+    () =>
+      explorerProtein(
+        alignment.right,
+        alignment.fullLength.rightAligned,
+        "new",
+      ),
+    [alignment.fullLength.rightAligned, alignment.right],
+  );
+  const normalizedAlignment = useMemo(
+    () =>
+      buildAlignmentFromStrings(
+        alignment.fullLength.leftAligned,
+        alignment.fullLength.rightAligned,
+        leftProtein,
+        rightProtein,
+      ),
+    [
+      alignment.fullLength.leftAligned,
+      alignment.fullLength.rightAligned,
+      leftProtein,
+      rightProtein,
+    ],
+  );
+  const exportSvg = async () => {
+    const figureLabels = {
+      old: labels[alignment.left.side],
+      new: labels[alignment.right.side],
+    };
+    const svg = buildAlignmentFigureSvg({
+      alignment: normalizedAlignment,
+      oldProtein: leftProtein,
+      newProtein: rightProtein,
+      databaseLabels: figureLabels,
+      resultLabel: alignment.method.name,
+      viewLabel: `${alignment.method.queryAccession} query → ${alignment.method.subjectAccession} subject`,
+      metrics: {
+        identity: alignment.identity,
+        positiveSimilarity: alignment.positiveSimilarity,
+        oldCoverage: alignment.leftCoverage,
+        newCoverage: alignment.rightCoverage,
+      },
+      completeMetrics: {
+        identity: alignment.completeStatistics.identity,
+        oldCoverage: alignment.completeStatistics.leftCoverage,
+        newCoverage: alignment.completeStatistics.rightCoverage,
+        gaps: alignment.completeStatistics.gaps,
+      },
+    });
+    const safe = (value: string) =>
+      value.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-|-$/g, "");
+    const suggestedFileName = `HCP-Crosswalk-${safe(alignment.left.accession)}-vs-${safe(alignment.right.accession)}-fasta-explorer.svg`;
+    setExporting(true);
+    try {
+      const exported = onExportFigure
+        ? await onExportFigure(svg, suggestedFileName)
+        : !(
+            await window.hcpCrosswalk.exportAlignmentFigure(
+              svg,
+              suggestedFileName,
+            )
+          ).canceled;
+      if (exported) toast.success("Publication-quality SVG alignment exported");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Alignment figure could not be exported",
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
   const chunks = [];
   const parameterLabel = (key: string) =>
     ({
@@ -382,28 +514,30 @@ export function AlignmentView({
         key={offset}
         className="mb-4 min-w-max font-mono text-[12px] leading-5"
       >
-        <div className="grid grid-cols-[8rem_auto] gap-2">
-          <span className="truncate text-muted-foreground">
-            {labels[alignment.left.side]} {leftStart}
+        <div className="grid grid-cols-[11rem_auto] gap-2">
+          <span className="truncate font-semibold text-muted-foreground">
+            {alignment.left.accession} {leftStart}
           </span>
           <SequenceLine
             sequence={left}
             start={leftStart}
             covered={leftCovered}
+            tone="left"
           />
         </div>
-        <div className="grid grid-cols-[8rem_auto] gap-2">
+        <div className="grid grid-cols-[11rem_auto] gap-2">
           <span />
           <span className="whitespace-pre text-foreground/70">{marks}</span>
         </div>
-        <div className="grid grid-cols-[8rem_auto] gap-2">
-          <span className="truncate text-muted-foreground">
-            {labels[alignment.right.side]} {rightStart}
+        <div className="grid grid-cols-[11rem_auto] gap-2">
+          <span className="truncate font-semibold text-muted-foreground">
+            {alignment.right.accession} {rightStart}
           </span>
           <SequenceLine
             sequence={right}
             start={rightStart}
             covered={rightCovered}
+            tone="right"
           />
         </div>
       </div>,
@@ -412,9 +546,24 @@ export function AlignmentView({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>
-          {alignment.left.accession} ↔ {alignment.right.accession}
-        </CardTitle>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <CardTitle>
+            {alignment.left.accession} ↔ {alignment.right.accession}
+          </CardTitle>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={exporting}
+            onClick={() => void exportSvg()}
+          >
+            {exporting ? (
+              <LoaderCircle className="animate-spin" />
+            ) : (
+              <Download />
+            )}
+            Export SVG figure
+          </Button>
+        </div>
         <CardDescription>
           Full-length, BLAST-anchored display. Terminal and intervening residues
           outside BLAST HSPs remain visible; BLAST statistics below are
@@ -539,6 +688,18 @@ export function AlignmentView({
           </Alert>
         ))}
         <div className="overflow-x-auto rounded-lg border bg-muted/20 p-3">
+          <div className="mb-4 flex min-w-max flex-wrap gap-x-5 gap-y-1 border-b pb-3 text-[11px]">
+            <span className="font-medium text-[#C62828] dark:text-[#EF5350]">
+              ━ {labels[alignment.left.side]} detected peptide
+            </span>
+            <span className="font-medium text-[#1565C0] dark:text-[#64B5F6]">
+              ━ {labels[alignment.right.side]} detected peptide
+            </span>
+            <span className="text-muted-foreground">
+              Sequence rows use protein accessions; database names remain in
+              this legend and the alignment metadata.
+            </span>
+          </div>
           {chunks}
         </div>
       </CardContent>

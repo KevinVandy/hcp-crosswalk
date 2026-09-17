@@ -159,6 +159,8 @@ export function SequenceAlignment({
   );
   const displayMetrics = selectedResult ? selectedResult.metrics : row.metrics;
   const sides = normalizeComparisonSides(row);
+  const oldLineLabel = sides.oldProtein?.accessions[0] ?? databaseLabels.old;
+  const newLineLabel = sides.newProtein?.accessions[0] ?? databaseLabels.new;
   const alignment = useMemo(() => {
     if (selectedResult) {
       if (view === "blast" && selectedResult.metrics) {
@@ -755,11 +757,11 @@ export function SequenceAlignment({
                 <i className="mr-1.5 inline-block size-2 rounded-sm bg-sky-500/60" />
                 Only in New
               </span>
-              <span className="text-emerald-700 dark:text-emerald-300">
-                ━ Old detected peptide
+              <span className="text-[#C62828] dark:text-[#EF5350]">
+                ━ {databaseLabels.old} detected peptide
               </span>
-              <span className="text-sky-700 dark:text-sky-300">
-                ━ New detected peptide
+              <span className="text-[#1565C0] dark:text-[#64B5F6]">
+                ━ {databaseLabels.new} detected peptide
               </span>
               <div className="ml-auto flex items-center gap-2">
                 <HelpLabel tooltip="Inline zoom changes residue size and the number of amino acids wrapped onto each line. It affects only legibility; use the full sequence explorer for continuous horizontal navigation.">
@@ -824,8 +826,8 @@ export function SequenceAlignment({
                     style={{ fontSize: inlineFontSize, lineHeight: 1.15 }}
                   >
                     <div className="flex gap-3">
-                      <span className="w-24 shrink-0 text-right text-muted-foreground">
-                        Old {oldStart ?? "—"}
+                      <span className="w-36 shrink-0 truncate text-right font-semibold text-muted-foreground">
+                        {oldLineLabel} {oldStart ?? "—"}
                       </span>
                       <span>
                         {line.map((column, index) => (
@@ -839,8 +841,8 @@ export function SequenceAlignment({
                       </span>
                     </div>
                     <div className="flex gap-3">
-                      <span className="w-24 shrink-0 text-right text-[9px] text-emerald-700 dark:text-emerald-300">
-                        Old peptides
+                      <span className="w-36 shrink-0 truncate text-right text-[9px] text-[#C62828] dark:text-[#EF5350]">
+                        {oldLineLabel} peptides
                       </span>
                       <span>
                         {line.map((column, index) => (
@@ -849,7 +851,7 @@ export function SequenceAlignment({
                             className={cn(
                               "inline-block w-[1ch] border-b-2 text-center",
                               column.oldPeptide
-                                ? "border-emerald-500"
+                                ? "border-[#C62828] dark:border-[#EF5350]"
                                 : "border-transparent",
                             )}
                           >
@@ -859,7 +861,7 @@ export function SequenceAlignment({
                       </span>
                     </div>
                     <div className="flex gap-3">
-                      <span className="w-24 shrink-0" />
+                      <span className="w-36 shrink-0" />
                       <span
                         className="flex"
                         aria-label="Inline alignment annotation"
@@ -888,8 +890,8 @@ export function SequenceAlignment({
                       </span>
                     </div>
                     <div className="flex gap-3">
-                      <span className="w-24 shrink-0 text-right text-muted-foreground">
-                        New {newStart ?? "—"}
+                      <span className="w-36 shrink-0 truncate text-right font-semibold text-muted-foreground">
+                        {newLineLabel} {newStart ?? "—"}
                       </span>
                       <span>
                         {line.map((column, index) => (
@@ -903,8 +905,8 @@ export function SequenceAlignment({
                       </span>
                     </div>
                     <div className="flex gap-3">
-                      <span className="w-24 shrink-0 text-right text-[9px] text-sky-700 dark:text-sky-300">
-                        New peptides
+                      <span className="w-36 shrink-0 truncate text-right text-[9px] text-[#1565C0] dark:text-[#64B5F6]">
+                        {newLineLabel} peptides
                       </span>
                       <span>
                         {line.map((column, index) => (
@@ -913,7 +915,7 @@ export function SequenceAlignment({
                             className={cn(
                               "inline-block w-[1ch] border-b-2 text-center",
                               column.newPeptide
-                                ? "border-sky-500"
+                                ? "border-[#1565C0] dark:border-[#64B5F6]"
                                 : "border-transparent",
                             )}
                           >

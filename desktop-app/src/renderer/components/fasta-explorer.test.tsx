@@ -117,7 +117,7 @@ it("loads and searches two FASTA files in standalone mode", async () => {
   );
 });
 
-it("distinguishes BLAST HSP and complete-display FASTA metrics", () => {
+it("labels and exports a publication-quality FASTA alignment", async () => {
   const entry = (side: "old" | "new", accession: string) => ({
     side,
     accession,
@@ -125,8 +125,8 @@ it("distinguishes BLAST HSP and complete-display FASTA metrics", () => {
     name: accession,
     description: accession,
     length: 6,
-    detected: false,
-    detectedPeptides: [],
+    detected: true,
+    detectedPeptides: ["AB"],
   });
   const alignment: FastaExplorerAlignment = {
     left: entry("old", "G3IA12"),
@@ -164,18 +164,34 @@ it("distinguishes BLAST HSP and complete-display FASTA metrics", () => {
     },
     hsps: [],
   };
+  const onExportFigure = vi.fn().mockResolvedValue(true);
   render(
     <AlignmentView
       alignment={alignment}
       labels={{ old: "UniProt Old", new: "UniProt New" }}
+      onExportFigure={onExportFigure}
     />,
   );
 
   expect(screen.getByText("BLAST HSP metrics")).toBeTruthy();
   expect(screen.getByText("Complete-display metrics")).toBeTruthy();
   expect(screen.getAllByText(/G3IA12/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/^G3IA12 1$/)).toBeTruthy();
+  expect(screen.getByText(/^A0A8C2MC57 1$/)).toBeTruthy();
   expect(screen.getByText(/BLOSUM45/)).toBeTruthy();
   expect(
     screen.getByText(/This advisory does not reject the alignment/),
   ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Export SVG figure" }));
+  await waitFor(() => expect(onExportFigure).toHaveBeenCalledOnce());
+  const [svg, fileName] = onExportFigure.mock.calls[0]!;
+  expect(fileName).toBe(
+    "HCP-Crosswalk-G3IA12-vs-A0A8C2MC57-fasta-explorer.svg",
+  );
+  expect(svg).toContain(">G3IA12 1</text>");
+  expect(svg).toContain(">A0A8C2MC57 1</text>");
+  expect(svg).toContain("BLAST HSP —");
+  expect(svg).toContain("Complete display —");
+  expect(svg).toContain('stroke="#C62828"');
+  expect(svg).toContain('stroke="#1565C0"');
 });

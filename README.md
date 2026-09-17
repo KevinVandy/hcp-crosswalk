@@ -122,6 +122,12 @@ The project inspection screen and FASTA Explorer identify the active alignment m
 
 Advisory warnings identify three inspection conditions: a decrease of at least 20 identity percentage points from BLAST HSPs to the complete display; at least 25 gap columns comprising at least 35% of displayed columns; or failure to align every shared detected peptide sequence at its recorded Old/New coordinates. These deliberately conservative notices support visual review. They do not reject a result, change the stored recommendation, alter a preferred alignment, rerun analysis, or affect reconciliation. Version 0.7.4 does not change the project schema or any alignment algorithm, so existing projects and previously generated rescue results remain valid and open without migration.
 
+### v0.7.5 publication alignment presentation
+
+Sequence rows now use the representative protein accession as their primary label while database nicknames remain visible in headings, metric labels, legends, and SVG metadata. Detected peptides use high-contrast dark red for the first protein and dark blue for the second protein, with labeled rows and legends providing identification independent of color. The same palette is used in project inspection, the full-sequence explorer, FASTA Explorer, and newly exported SVG figures.
+
+FASTA Explorer alignments can be exported directly as complete, publication-quality SVG figures. The export includes both protein accessions and database names, the alignment method and query direction, separate BLAST-HSP and complete-display metrics, residue annotations, gaps, terminal extensions, and project-connected detected-peptide underlines when present. Standalone theoretical comparisons omit peptide marks. Version 0.7.5 changes presentation and export only; it does not alter the project schema, reconciliation decisions, candidate generation, BLAST settings, or stored alignment results.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

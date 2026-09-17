@@ -12,6 +12,8 @@ Version 0.7.3 makes each reconciliation Peptide Evidence table directly copyable
 
 Version 0.7.4 is a backward-compatible alignment-transparency update. Project inspection and FASTA Explorer now explain the active alignment method, parameters, and query direction and distinguish metrics calculated from selected BLAST HSPs from metrics recalculated across the complete displayed alignment. Nonbinding warnings identify an identity decrease of at least 20 percentage points after complete-sequence refinement, alignments with at least 25 gap columns and 35% gap-containing display columns, and project alignments in which not all shared detected peptide sequences align at their recorded coordinates. These warnings do not rerun, reject, recommend, or save an alignment and do not change candidate generation or reconciliation.
 
+Version 0.7.5 uses the representative protein accession as the primary label on alignment sequence rows while retaining database nicknames in headings, metrics, legends, and figure metadata. Detected peptides use redundant, high-contrast dark red and blue underlines in project alignments, the full-sequence explorer, FASTA Explorer, and newly exported figures. FASTA Explorer can now export its complete alignment as a publication-quality SVG containing accessions, database names, method and query direction, separate BLAST-HSP and complete-display metrics, terminal extensions, gaps, residue annotations, and any project-connected detected-peptide marks. This presentation and export update does not change projects, reconciliation, BLAST, or stored alignment results.
+
 ## Development
 
 ```bash
