@@ -14,6 +14,8 @@ Version 0.7.4 is a backward-compatible alignment-transparency update. Project in
 
 Version 0.7.5 uses the representative protein accession as the primary label on alignment sequence rows while retaining database nicknames in headings, metrics, legends, and figure metadata. Detected peptides use redundant, high-contrast dark red and blue underlines in project alignments, the full-sequence explorer, FASTA Explorer, and newly exported figures. FASTA Explorer can now export its complete alignment as a publication-quality SVG containing accessions, database names, method and query direction, separate BLAST-HSP and complete-display metrics, terminal extensions, gaps, residue annotations, and any project-connected detected-peptide marks. This presentation and export update does not change projects, reconciliation, BLAST, or stored alignment results.
 
+Version 0.7.6 adds an on-demand theoretical tryptic digest for the two proteins currently aligned in FASTA Explorer. It uses zero missed cleavages, no modifications, and no precursor-charge expansion. Analysts can set peptide-length limits (6–30 amino acids by default) and optionally allow cleavage after K/R when followed by P. The digest reports distinct shared and protein-specific peptide sequences, retains repeated positions, calculates neutral monoisotopic mass, supports table filtering and sorting, and copies the visible rows to Excel-ready tab-delimited text. The digest is calculated only in FASTA Explorer and does not change projects or reconciliation.
+
 ## Development
 
 ```bash

@@ -128,6 +128,12 @@ Sequence rows now use the representative protein accession as their primary labe
 
 FASTA Explorer alignments can be exported directly as complete, publication-quality SVG figures. The export includes both protein accessions and database names, the alignment method and query direction, separate BLAST-HSP and complete-display metrics, residue annotations, gaps, terminal extensions, and project-connected detected-peptide underlines when present. Standalone theoretical comparisons omit peptide marks. Version 0.7.5 changes presentation and export only; it does not alter the project schema, reconciliation decisions, candidate generation, BLAST settings, or stored alignment results.
 
+### v0.7.6 simplified theoretical tryptic digest
+
+After aligning two proteins in FASTA Explorer, analysts can generate a theoretical tryptic digest without affecting alignment or reconciliation. The digest uses zero missed cleavages and no modifications or precursor-charge calculations. The default peptide-length range is 6–30 amino acids, and an optional rule allows cleavage after K/R even when the following residue is P. Standard mode retains the usual proline exception.
+
+Summary cards count distinct theoretical peptide sequences for each protein, shared sequences, and sequences unique to either protein; repeated occurrences remain available as multiple positions in one table row. The sortable and filterable comparison table includes sequence, length, neutral monoisotopic mass, and positions in both proteins. **Copy visible table for Excel** writes the current filtered and sorted rows as tab-delimited text with accessions and digest parameters. The calculation is performed only on demand for the current FASTA Explorer alignment, is not stored in project JSON, and has no effect on existing projects or reconciliation performance.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

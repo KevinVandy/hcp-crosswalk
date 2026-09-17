@@ -60,6 +60,7 @@ import {
 import { buildAlignmentFromStrings } from "@/lib/comparison-view";
 import { buildAlignmentFigureSvg } from "@/lib/alignment-svg";
 import type { ProteinGroup } from "@/lib/domain";
+import { TheoreticalDigestPanel } from "@/components/theoretical-digest-panel";
 
 type Selection = Pick<
   FastaExplorerEntry,
@@ -544,166 +545,187 @@ export function AlignmentView({
     );
   }
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <CardTitle>
-            {alignment.left.accession} ↔ {alignment.right.accession}
-          </CardTitle>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={exporting}
-            onClick={() => void exportSvg()}
-          >
-            {exporting ? (
-              <LoaderCircle className="animate-spin" />
-            ) : (
-              <Download />
-            )}
-            Export SVG figure
-          </Button>
-        </div>
-        <CardDescription>
-          Full-length, BLAST-anchored display. Terminal and intervening residues
-          outside BLAST HSPs remain visible; BLAST statistics below are
-          unchanged. Underlining marks peptides detected for project-connected
-          proteins.
-        </CardDescription>
-        <div className="flex flex-wrap gap-2 pt-2 text-xs">
-          <Badge>{alignment.identity.toFixed(1)}% identity</Badge>
-          <Badge variant="outline">
-            {alignment.positiveSimilarity.toFixed(1)}% positive
-          </Badge>
-          <Badge variant="outline">
-            {alignment.leftCoverage.toFixed(1)}% {labels[alignment.left.side]}{" "}
-            coverage
-          </Badge>
-          <Badge variant="outline">
-            {alignment.rightCoverage.toFixed(1)}% {labels[alignment.right.side]}{" "}
-            coverage
-          </Badge>
-          <Badge variant="outline">E {alignment.eValue.toExponential(2)}</Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        <div className="rounded-lg border bg-muted/15 p-4 text-xs">
-          <p className="font-semibold">{alignment.method.name}</p>
-          <p className="mt-1 leading-5 text-muted-foreground">
-            A dedicated BLASTP comparison is run for only these two FASTA
-            records. BLAST HSP statistics describe the selected local alignment
-            segments. HCP Crosswalk then fills terminal and intervening regions
-            for the complete display without changing the underlying BLAST
-            result.
-          </p>
-          <p className="mt-2">
-            <span className="font-medium">Direction:</span>{" "}
-            <span className="font-mono">{alignment.method.queryAccession}</span>{" "}
-            query →{" "}
-            <span className="font-mono">
-              {alignment.method.subjectAccession}
-            </span>{" "}
-            subject
-          </p>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {Object.entries(alignment.method.parameters).map(([key, value]) => (
-              <Badge key={key} variant="outline" className="font-normal">
-                {parameterLabel(key)}: {String(value)}
-              </Badge>
-            ))}
+    <>
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <CardTitle>
+              {alignment.left.accession} ↔ {alignment.right.accession}
+            </CardTitle>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={exporting}
+              onClick={() => void exportSvg()}
+            >
+              {exporting ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <Download />
+              )}
+              Export SVG figure
+            </Button>
           </div>
-        </div>
-        <div className="grid gap-3 lg:grid-cols-2">
-          <div className="rounded-lg border p-4">
-            <p className="text-xs font-semibold">BLAST HSP metrics</p>
-            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-              Calculated only across the selected BLAST high-scoring segment
-              chain.
+          <CardDescription>
+            Full-length, BLAST-anchored display. Terminal and intervening
+            residues outside BLAST HSPs remain visible; BLAST statistics below
+            are unchanged. Underlining marks peptides detected for
+            project-connected proteins.
+          </CardDescription>
+          <div className="flex flex-wrap gap-2 pt-2 text-xs">
+            <Badge>{alignment.identity.toFixed(1)}% identity</Badge>
+            <Badge variant="outline">
+              {alignment.positiveSimilarity.toFixed(1)}% positive
+            </Badge>
+            <Badge variant="outline">
+              {alignment.leftCoverage.toFixed(1)}% {labels[alignment.left.side]}{" "}
+              coverage
+            </Badge>
+            <Badge variant="outline">
+              {alignment.rightCoverage.toFixed(1)}%{" "}
+              {labels[alignment.right.side]} coverage
+            </Badge>
+            <Badge variant="outline">
+              E {alignment.eValue.toExponential(2)}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="rounded-lg border bg-muted/15 p-4 text-xs">
+            <p className="font-semibold">{alignment.method.name}</p>
+            <p className="mt-1 leading-5 text-muted-foreground">
+              A dedicated BLASTP comparison is run for only these two FASTA
+              records. BLAST HSP statistics describe the selected local
+              alignment segments. HCP Crosswalk then fills terminal and
+              intervening regions for the complete display without changing the
+              underlying BLAST result.
             </p>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-              <div>
-                <span className="block font-semibold">
-                  {alignment.identity.toFixed(1)}%
-                </span>
-                identity
+            <p className="mt-2">
+              <span className="font-medium">Direction:</span>{" "}
+              <span className="font-mono">
+                {alignment.method.queryAccession}
+              </span>{" "}
+              query →{" "}
+              <span className="font-mono">
+                {alignment.method.subjectAccession}
+              </span>{" "}
+              subject
+            </p>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {Object.entries(alignment.method.parameters).map(
+                ([key, value]) => (
+                  <Badge key={key} variant="outline" className="font-normal">
+                    {parameterLabel(key)}: {String(value)}
+                  </Badge>
+                ),
+              )}
+            </div>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div className="rounded-lg border p-4">
+              <p className="text-xs font-semibold">BLAST HSP metrics</p>
+              <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                Calculated only across the selected BLAST high-scoring segment
+                chain.
+              </p>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="block font-semibold">
+                    {alignment.identity.toFixed(1)}%
+                  </span>
+                  identity
+                </div>
+                <div>
+                  <span className="block font-semibold">
+                    {alignment.leftCoverage.toFixed(1)}%
+                  </span>
+                  {labels[alignment.left.side]} coverage
+                </div>
+                <div>
+                  <span className="block font-semibold">
+                    {alignment.rightCoverage.toFixed(1)}%
+                  </span>
+                  {labels[alignment.right.side]} coverage
+                </div>
               </div>
-              <div>
-                <span className="block font-semibold">
-                  {alignment.leftCoverage.toFixed(1)}%
-                </span>
-                {labels[alignment.left.side]} coverage
-              </div>
-              <div>
-                <span className="block font-semibold">
-                  {alignment.rightCoverage.toFixed(1)}%
-                </span>
-                {labels[alignment.right.side]} coverage
+            </div>
+            <div className="rounded-lg border p-4">
+              <p className="text-xs font-semibold">Complete-display metrics</p>
+              <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                Recalculated across residue pairs in the complete displayed
+                alignment; these values can differ substantially from BLAST.
+              </p>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="block font-semibold">
+                    {alignment.completeStatistics.identity.toFixed(1)}%
+                  </span>
+                  identity
+                </div>
+                <div>
+                  <span className="block font-semibold">
+                    {alignment.completeStatistics.leftCoverage.toFixed(1)}%
+                  </span>
+                  {labels[alignment.left.side]} coverage
+                </div>
+                <div>
+                  <span className="block font-semibold">
+                    {alignment.completeStatistics.rightCoverage.toFixed(1)}%
+                  </span>
+                  {labels[alignment.right.side]} coverage
+                </div>
               </div>
             </div>
           </div>
-          <div className="rounded-lg border p-4">
-            <p className="text-xs font-semibold">Complete-display metrics</p>
-            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-              Recalculated across residue pairs in the complete displayed
-              alignment; these values can differ substantially from BLAST.
-            </p>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-              <div>
-                <span className="block font-semibold">
-                  {alignment.completeStatistics.identity.toFixed(1)}%
-                </span>
-                identity
-              </div>
-              <div>
-                <span className="block font-semibold">
-                  {alignment.completeStatistics.leftCoverage.toFixed(1)}%
-                </span>
-                {labels[alignment.left.side]} coverage
-              </div>
-              <div>
-                <span className="block font-semibold">
-                  {alignment.completeStatistics.rightCoverage.toFixed(1)}%
-                </span>
-                {labels[alignment.right.side]} coverage
-              </div>
+          {alignment.qualityWarnings.map((warning) => (
+            <Alert
+              key={warning.code}
+              className="border-amber-300/70 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30"
+            >
+              <AlertTitle>{warning.title}</AlertTitle>
+              <AlertDescription>
+                {warning.message} This advisory does not reject the alignment or
+                change reconciliation.
+              </AlertDescription>
+            </Alert>
+          ))}
+          {alignment.fullLength.warnings.map((warning) => (
+            <Alert key={warning}>
+              <AlertTitle>Display note</AlertTitle>
+              <AlertDescription>{warning}</AlertDescription>
+            </Alert>
+          ))}
+          <div className="overflow-x-auto rounded-lg border bg-muted/20 p-3">
+            <div className="mb-4 flex min-w-max flex-wrap gap-x-5 gap-y-1 border-b pb-3 text-[11px]">
+              <span className="font-medium text-[#C62828] dark:text-[#EF5350]">
+                ━ {labels[alignment.left.side]} detected peptide
+              </span>
+              <span className="font-medium text-[#1565C0] dark:text-[#64B5F6]">
+                ━ {labels[alignment.right.side]} detected peptide
+              </span>
+              <span className="text-muted-foreground">
+                Sequence rows use protein accessions; database names remain in
+                this legend and the alignment metadata.
+              </span>
             </div>
+            {chunks}
           </div>
-        </div>
-        {alignment.qualityWarnings.map((warning) => (
-          <Alert
-            key={warning.code}
-            className="border-amber-300/70 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30"
-          >
-            <AlertTitle>{warning.title}</AlertTitle>
-            <AlertDescription>
-              {warning.message} This advisory does not reject the alignment or
-              change reconciliation.
-            </AlertDescription>
-          </Alert>
-        ))}
-        {alignment.fullLength.warnings.map((warning) => (
-          <Alert key={warning}>
-            <AlertTitle>Display note</AlertTitle>
-            <AlertDescription>{warning}</AlertDescription>
-          </Alert>
-        ))}
-        <div className="overflow-x-auto rounded-lg border bg-muted/20 p-3">
-          <div className="mb-4 flex min-w-max flex-wrap gap-x-5 gap-y-1 border-b pb-3 text-[11px]">
-            <span className="font-medium text-[#C62828] dark:text-[#EF5350]">
-              ━ {labels[alignment.left.side]} detected peptide
-            </span>
-            <span className="font-medium text-[#1565C0] dark:text-[#64B5F6]">
-              ━ {labels[alignment.right.side]} detected peptide
-            </span>
-            <span className="text-muted-foreground">
-              Sequence rows use protein accessions; database names remain in
-              this legend and the alignment metadata.
-            </span>
-          </div>
-          {chunks}
-        </div>
-      </CardContent>
-    </Card>
+        </CardContent>
+      </Card>
+      <TheoreticalDigestPanel
+        key={`${alignment.left.side}:${alignment.left.accession}:${alignment.right.side}:${alignment.right.accession}`}
+        left={{
+          accession: alignment.left.accession,
+          sequence: leftFullSequence,
+          label: labels[alignment.left.side],
+        }}
+        right={{
+          accession: alignment.right.accession,
+          sequence: rightFullSequence,
+          label: labels[alignment.right.side],
+        }}
+      />
+    </>
   );
 }
 
