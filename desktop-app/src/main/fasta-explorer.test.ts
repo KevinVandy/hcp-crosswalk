@@ -51,8 +51,6 @@ describe("FASTA Explorer", () => {
       query: "transforming growth factor beta",
       side: "both",
       field: "all-text",
-      method: "contains",
-      termMode: "any",
     });
     expect(session.projectConnected).toBe(false);
     expect(result.total).toBe(3);
@@ -85,8 +83,6 @@ describe("FASTA Explorer", () => {
       query: "OLD1",
       side: "old",
       field: "accession",
-      method: "exact",
-      termMode: "any",
     });
     expect(session.projectConnected).toBe(true);
     expect(result.entries[0]).toMatchObject({
@@ -97,16 +93,14 @@ describe("FASTA Explorer", () => {
     closeFastaExplorerSession(session.id);
   });
 
-  it("supports scoped fields, exact names, multi-term OR, sequence search, and details", async () => {
+  it("supports scoped fields, Boolean logic, exact phrases, sequence search, and details", async () => {
     const files = await fastaFiles();
     const session = await createFastaExplorerSession(files);
     const exactName = searchFastaExplorer({
       sessionId: session.id,
-      query: "transforming growth factor beta",
+      query: '"transforming growth factor beta"',
       side: "old",
       field: "name",
-      method: "exact",
-      termMode: "any",
     });
     expect(exactName.entries.map((entry) => entry.accession)).toEqual(["OLD1"]);
     const accessions = searchFastaExplorer({
@@ -114,8 +108,6 @@ describe("FASTA Explorer", () => {
       query: "OLD1\nOLD3",
       side: "old",
       field: "accession",
-      method: "exact",
-      termMode: "any",
     });
     expect(accessions.entries.map((entry) => entry.accession)).toEqual([
       "OLD1",
@@ -126,38 +118,37 @@ describe("FASTA Explorer", () => {
       query: "peptide",
       side: "old",
       field: "sequence",
-      method: "contains",
-      termMode: "any",
     });
     expect(sequence.entries[0].accession).toBe("OLD1");
-    const startsWith = searchFastaExplorer({
+    const typedOr = searchFastaExplorer({
       sessionId: session.id,
-      query: "transforming growth factor beta",
+      query: 'OLD2 or "transforming growth factor"',
       side: "old",
-      field: "name",
-      method: "starts-with",
-      termMode: "any",
+      field: "all-text",
     });
-    expect(startsWith.total).toBe(2);
-    const allTerms = searchFastaExplorer({
+    expect(typedOr.entries.map((entry) => entry.accession)).toEqual([
+      "OLD1",
+      "OLD2",
+      "OLD3",
+    ]);
+    const precedence = searchFastaExplorer({
       sessionId: session.id,
-      query: "transforming growth factor;beta-2",
+      query: '"transforming growth factor" and beta-2 or OLD2',
       side: "old",
       field: "header",
-      method: "contains",
-      termMode: "all",
     });
-    expect(allTerms.entries.map((entry) => entry.accession)).toEqual(["OLD3"]);
+    expect(precedence.entries.map((entry) => entry.accession)).toEqual([
+      "OLD2",
+      "OLD3",
+    ]);
     expect(() =>
       searchFastaExplorer({
         sessionId: session.id,
         query: "PEP*IDE",
         side: "both",
         field: "sequence",
-        method: "contains",
-        termMode: "any",
       }),
-    ).toThrow(/Wildcards are reserved/);
+    ).toThrow(/wildcards are not/i);
     const [detail] = getFastaExplorerDetails({
       sessionId: session.id,
       entries: [{ side: "old", accession: "OLD1" }],
@@ -186,8 +177,6 @@ describe.skipIf(!realOldFasta || !realNewFasta || !realBlastDirectory)(
         query: "G3IA12",
         side: "old",
         field: "accession",
-        method: "exact",
-        termMode: "any",
       });
       expect(accession.total).toBeGreaterThan(0);
       const query = accession.entries[0];

@@ -134,6 +134,12 @@ After aligning two proteins in FASTA Explorer, analysts can generate a theoretic
 
 Summary cards count distinct theoretical peptide sequences for each protein, shared sequences, and sequences unique to either protein; repeated occurrences remain available as multiple positions in one table row. The sortable and filterable comparison table includes sequence, length, neutral monoisotopic mass, and positions in both proteins. **Copy visible table for Excel** writes the current filtered and sorted rows as tab-delimited text with accessions and digest parameters. The calculation is performed only on demand for the current FASTA Explorer alignment, is not stored in project JSON, and has no effect on existing projects or reconciliation performance.
 
+### v0.7.7 Boolean FASTA search syntax
+
+FASTA Explorer accepts NCBI-style typed Boolean queries. `AND` and `OR` are case-insensitive, adjacent unquoted terms imply `AND`, and `AND` is evaluated before `OR`. Quoted phrases require exact phrase boundaries, so `"transforming growth factor"` can match a longer name such as transforming growth factor beta, while `"transforming growth factor beta"` does not also match transforming growth factor beta-2. For example, `G3IA12 or "transforming growth factor"` returns either the accession or any entry containing the quoted phrase. The selected database and field still scope the query.
+
+Line breaks, commas, and semicolons remain `OR` separators for pasted accession lists. Amino-acid sequence queries support the same Boolean syntax; spaces inside a quoted sequence are ignored. Parentheses, `NOT`, and wildcards remain reserved for a later update. Search queries are temporary FASTA Explorer state and do not alter saved projects, project schemas, alignment results, or reconciliation.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

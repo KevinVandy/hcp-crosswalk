@@ -47,10 +47,8 @@ import type {
   FastaExplorerAlignment,
   FastaExplorerDetail,
   FastaExplorerEntry,
-  FastaExplorerMatchMethod,
   FastaExplorerSearchField,
   FastaExplorerSession,
-  FastaExplorerTermMode,
   WorkbookSelection,
 } from "@shared/ipc";
 import {
@@ -743,9 +741,6 @@ export function FastaExplorer({
   const [searchSide, setSearchSide] = useState<"old" | "new" | "both">("both");
   const [searchField, setSearchField] =
     useState<FastaExplorerSearchField>("all-text");
-  const [matchMethod, setMatchMethod] =
-    useState<FastaExplorerMatchMethod>("contains");
-  const [termMode, setTermMode] = useState<FastaExplorerTermMode>("any");
   const [results, setResults] = useState<FastaExplorerEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -823,8 +818,6 @@ export function FastaExplorer({
           query,
           side: searchSide,
           field: searchField,
-          method: matchMethod,
-          termMode,
           offset: nextOffset,
           limit: 100,
         },
@@ -833,7 +826,7 @@ export function FastaExplorer({
       setTotal(response.total);
       setOffset(response.offset);
       setStatus(
-        `${response.total.toLocaleString()} matching entries · ${searchField} · ${matchMethod} · match ${termMode} · ${searchSide === "both" ? "both databases" : session.labels[searchSide]}.`,
+        `${response.total.toLocaleString()} matching entries · Boolean query · ${searchField} · ${searchSide === "both" ? "both databases" : session.labels[searchSide]}.`,
       );
       setCopySelection([]);
       setAlignment(undefined);
@@ -1046,12 +1039,12 @@ export function FastaExplorer({
             <CardHeader>
               <CardTitle>Structured FASTA search</CardTitle>
               <CardDescription>
-                Enter one term per line, or separate terms with commas or
-                semicolons.
+                Use AND or OR (case-insensitive), quotes for an exact phrase, or
+                one accession per line.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1.5 text-xs font-medium">
                   Database
                   <Select
@@ -1095,41 +1088,6 @@ export function FastaExplorer({
                     </SelectContent>
                   </Select>
                 </label>
-                <label className="space-y-1.5 text-xs font-medium">
-                  Match method
-                  <Select
-                    value={matchMethod}
-                    onValueChange={(value) =>
-                      value && setMatchMethod(value as FastaExplorerMatchMethod)
-                    }
-                  >
-                    <SelectTrigger aria-label="Match method">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="contains">Contains</SelectItem>
-                      <SelectItem value="starts-with">Starts with</SelectItem>
-                      <SelectItem value="exact">Exact match</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
-                <label className="space-y-1.5 text-xs font-medium">
-                  Multiple terms
-                  <Select
-                    value={termMode}
-                    onValueChange={(value) =>
-                      value && setTermMode(value as FastaExplorerTermMode)
-                    }
-                  >
-                    <SelectTrigger aria-label="Multiple-term logic">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="any">Match any term (OR)</SelectItem>
-                      <SelectItem value="all">Match all terms (AND)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
                 <label className="flex-1 space-y-1.5 text-xs font-medium">
@@ -1140,7 +1098,7 @@ export function FastaExplorer({
                     placeholder={
                       searchField === "sequence"
                         ? "Enter an amino-acid sequence"
-                        : "Accession, protein name, or header phrase"
+                        : 'G3IA12 or "transforming growth factor"'
                     }
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
@@ -1156,10 +1114,16 @@ export function FastaExplorer({
                   {searchSide === "both" ? "both" : session.labels[searchSide]}
                 </Button>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Example: G3IA12 or &quot;transforming growth factor&quot;.
+                Adjacent terms imply AND, and AND is evaluated before OR. Lines,
+                commas, and semicolons act as OR for pasted accession lists.
+              </p>
               {searchField === "sequence" && (
                 <p className="text-xs text-muted-foreground">
-                  Enter one sequence per line. Spaces within a sequence are
-                  ignored, and matching is case-insensitive.
+                  Boolean syntax also works for sequences. Quotes group one
+                  contiguous sequence; spaces inside sequences are ignored.
+                  Wildcards are not yet supported.
                 </p>
               )}
             </CardContent>

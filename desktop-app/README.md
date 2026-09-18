@@ -16,6 +16,8 @@ Version 0.7.5 uses the representative protein accession as the primary label on 
 
 Version 0.7.6 adds an on-demand theoretical tryptic digest for the two proteins currently aligned in FASTA Explorer. It uses zero missed cleavages, no modifications, and no precursor-charge expansion. Analysts can set peptide-length limits (6–30 amino acids by default) and optionally allow cleavage after K/R when followed by P. The digest reports distinct shared and protein-specific peptide sequences, retains repeated positions, calculates neutral monoisotopic mass, supports table filtering and sorting, and copies the visible rows to Excel-ready tab-delimited text. The digest is calculated only in FASTA Explorer and does not change projects or reconciliation.
 
+Version 0.7.7 replaces the separate FASTA search match-mode controls with typed, case-insensitive `AND`/`OR` Boolean syntax and quoted exact phrases. Adjacent terms imply `AND`, `AND` is evaluated before `OR`, and lines, commas, and semicolons remain `OR` separators for pasted lists. Database and field scoping are unchanged. Parentheses, `NOT`, and wildcards are not yet supported. Queries are ephemeral and do not change saved projects or reconciliation.
+
 ## Development
 
 ```bash

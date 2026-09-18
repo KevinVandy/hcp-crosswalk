@@ -11,11 +11,13 @@ import type {
   FastaExplorerEntry,
   FastaExplorerSearchResponse,
   FastaExplorerSearchField,
-  FastaExplorerMatchMethod,
-  FastaExplorerTermMode,
   FastaExplorerSession,
   FastaExplorerSide,
 } from "../shared/ipc";
+import {
+  fastaBooleanQueryMatches,
+  parseFastaBooleanQuery,
+} from "../shared/fasta-query";
 import {
   type FastaProtein,
   type ParsedFasta,
@@ -162,36 +164,17 @@ export function searchFastaExplorer(input: {
   query: string;
   side: "old" | "new" | "both";
   field: FastaExplorerSearchField;
-  method: FastaExplorerMatchMethod;
-  termMode: FastaExplorerTermMode;
   offset?: number;
   limit?: number;
 }): FastaExplorerSearchResponse {
   const session = requireSession(input.sessionId);
-  const terms = input.query
-    .split(/[\n,;]+/)
-    .map((term) =>
-      input.field === "sequence"
-        ? term.replace(/\s+/g, "").toLocaleLowerCase()
-        : term.trim().toLocaleLowerCase(),
-    )
-    .filter(Boolean);
-  if (input.field === "sequence") {
-    const invalid = terms.find((term) => !/^[a-z]+$/i.test(term));
-    if (invalid)
-      throw new Error(
-        "Sequence searches may contain amino-acid letters only. Wildcards are reserved for a later update.",
-      );
-  }
+  const parsedQuery = parseFastaBooleanQuery(
+    input.query,
+    input.field === "sequence",
+  );
   const sides: FastaExplorerSide[] =
     input.side === "both" ? ["old", "new"] : [input.side];
   const matches: FastaExplorerEntry[] = [];
-  const matchesValue = (value: string, term: string) => {
-    const normalized = value.toLocaleLowerCase();
-    if (input.method === "exact") return normalized === term;
-    if (input.method === "starts-with") return normalized.startsWith(term);
-    return normalized.includes(term);
-  };
   for (const side of sides) {
     for (const protein of sideDatabase(session, side).proteins.values()) {
       const values: Record<FastaExplorerSearchField, string[]> = {
@@ -207,13 +190,11 @@ export function searchFastaExplorer(input: {
         header: [protein.header],
         sequence: [protein.sequence],
       };
-      const termMatches = (term: string) =>
-        values[input.field].some((value) => matchesValue(value, term));
-      const matched =
-        terms.length === 0 ||
-        (input.termMode === "all"
-          ? terms.every(termMatches)
-          : terms.some(termMatches));
+      const matched = fastaBooleanQueryMatches(
+        parsedQuery,
+        values[input.field],
+        input.field === "sequence",
+      );
       if (matched) matches.push(publicEntry(session, side, protein));
     }
   }

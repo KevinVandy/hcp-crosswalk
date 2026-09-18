@@ -82,7 +82,7 @@ it("loads and searches two FASTA files in standalone mode", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Load FASTA files" }));
   await screen.findByText("Standalone theoretical comparison");
   fireEvent.change(screen.getByLabelText("FASTA search terms"), {
-    target: { value: "G3IA12" },
+    target: { value: 'G3IA12 or "transforming growth factor"' },
   });
   fireEvent.click(screen.getByRole("button", { name: "Search both" }));
   expect(await screen.findByText("G3IA12")).toBeTruthy();
@@ -108,13 +108,14 @@ it("loads and searches two FASTA files in standalone mode", async () => {
   expect(api.searchFastaExplorer).toHaveBeenCalledWith(
     "session",
     expect.objectContaining({
-      query: "G3IA12",
+      query: 'G3IA12 or "transforming growth factor"',
       side: "both",
       field: "all-text",
-      method: "contains",
-      termMode: "any",
     }),
   );
+  expect(screen.queryByLabelText("Match method")).toBeNull();
+  expect(screen.queryByLabelText("Multiple-term logic")).toBeNull();
+  expect(screen.getByText(/AND is evaluated before OR/)).toBeTruthy();
 });
 
 it("labels and exports a publication-quality FASTA alignment", async () => {

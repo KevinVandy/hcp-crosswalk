@@ -136,14 +136,10 @@ export type FastaExplorerSearchResponse = {
 
 export type FastaExplorerSearchField =
   "all-text" | "accession" | "identifier" | "name" | "header" | "sequence";
-export type FastaExplorerMatchMethod = "contains" | "starts-with" | "exact";
-export type FastaExplorerTermMode = "any" | "all";
 export type FastaExplorerSearchRequest = {
   query: string;
   side: "old" | "new" | "both";
   field: FastaExplorerSearchField;
-  method: FastaExplorerMatchMethod;
-  termMode: FastaExplorerTermMode;
   offset?: number;
   limit?: number;
 };
