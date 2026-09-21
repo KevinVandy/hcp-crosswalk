@@ -18,6 +18,8 @@ Version 0.7.6 adds an on-demand theoretical tryptic digest for the two proteins 
 
 Version 0.7.7 replaces the separate FASTA search match-mode controls with typed, case-insensitive `AND`/`OR` Boolean syntax and quoted exact phrases. Adjacent terms imply `AND`, `AND` is evaluated before `OR`, and lines, commas, and semicolons remain `OR` separators for pasted lists. Database and field scoping are unchanged. Parentheses, `NOT`, and wildcards are not yet supported. Queries are ephemeral and do not change saved projects or reconciliation.
 
+Version 0.7.8 fixes the Current unique protein groups display for large lists and unusually large native protein groups. The table uses a bounded native horizontal/vertical scroll region, fixed column widths, and wrapped accession text so every detail column stays reachable. Older projects whose representative field contains a grouped accession string display one representative without modifying the stored group or project.
+
 ## Development
 
 ```bash

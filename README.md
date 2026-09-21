@@ -140,6 +140,10 @@ FASTA Explorer accepts NCBI-style typed Boolean queries. `AND` and `OR` are case
 
 Line breaks, commas, and semicolons remain `OR` separators for pasted accession lists. Amino-acid sequence queries support the same Boolean syntax; spaces inside a quoted sequence are ignored. Parentheses, `NOT`, and wildcards remain reserved for a later update. Search queries are temporary FASTA Explorer state and do not alter saved projects, project schemas, alignment results, or reconciliation.
 
+### v0.7.8 unique-protein table display
+
+The **Current unique protein groups** dialog now uses a bounded, two-direction native scrolling region, fixed column widths, and wrapped accession-group text. Large New or Old unique-protein lists and protein groups containing many accessions therefore keep the name, peptide, abundance, outcome, and candidate-pair columns reachable instead of expanding the accession column beyond the dialog. A compatibility display guard selects one representative accession when an older project stored a complete slash- or semicolon-delimited group in the representative field. This changes presentation only: all grouped accessions remain displayed, and saved projects, protein grouping, outcomes, and reconciliation data are not rewritten.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

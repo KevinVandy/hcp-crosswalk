@@ -11,9 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -37,11 +35,20 @@ type UniqueProteinRow = {
   confirmedDistinctCount: number;
 };
 
-function representativeAccession(protein: ProteinGroup) {
-  return (
+function firstGroupedAccession(value: string) {
+  return value.split(/\s*(?:;|\/)\s*/, 1)[0]?.trim() || value;
+}
+
+export function representativeAccession(protein: ProteinGroup) {
+  const storedRepresentative =
     protein.sourceGrouping?.representativeAccession ??
     protein.accessions[0] ??
-    protein.id
+    protein.id;
+  const individualMember = protein.accessions.find(
+    (accession) => accession === storedRepresentative,
+  );
+  return firstGroupedAccession(
+    individualMember ?? protein.accessions[0] ?? storedRepresentative,
   );
 }
 
@@ -218,21 +225,24 @@ export function UniqueProteinsDialog({
           unique protein groups.
         </p>
 
-        <ScrollArea className="min-h-0 border-y">
-          <Table className="min-w-[1320px]">
+        <div
+          className="min-h-0 overflow-auto border-y [scrollbar-gutter:stable]"
+          data-testid="unique-proteins-scroll-region"
+        >
+          <table className="w-[1480px] table-fixed caption-bottom text-sm">
             <TableHeader className="sticky top-0 z-10 bg-popover">
               <TableRow>
                 <TableHead className="w-16">#</TableHead>
                 <TableHead className="w-52">Representative accession</TableHead>
                 <TableHead className="w-72">All grouped accessions</TableHead>
-                <TableHead className="min-w-80">
+                <TableHead className="w-80">
                   Protein name / description
                 </TableHead>
-                <TableHead className="text-right">Peptides</TableHead>
-                <TableHead className="text-right">Proteotypic</TableHead>
-                <TableHead className="text-right">Top3 Sum</TableHead>
-                <TableHead className="text-right">Total Area</TableHead>
-                <TableHead className="min-w-80">
+                <TableHead className="w-24 text-right">Peptides</TableHead>
+                <TableHead className="w-24 text-right">Proteotypic</TableHead>
+                <TableHead className="w-32 text-right">Top3 Sum</TableHead>
+                <TableHead className="w-32 text-right">Total Area</TableHead>
+                <TableHead className="w-80">
                   Basis for current outcome
                 </TableHead>
                 <TableHead className="w-40">Candidate pairs</TableHead>
@@ -253,10 +263,10 @@ export function UniqueProteinsDialog({
                       <TableCell className="text-muted-foreground tabular-nums">
                         {index + 1}
                       </TableCell>
-                      <TableCell className="select-text font-mono font-semibold">
+                      <TableCell className="select-text whitespace-normal break-all font-mono font-semibold">
                         {accession}
                       </TableCell>
-                      <TableCell className="select-text max-w-72 whitespace-normal font-mono text-xs">
+                      <TableCell className="select-text whitespace-normal break-all font-mono text-xs">
                         {protein.accessions.join("; ")}
                       </TableCell>
                       <TableCell className="max-w-md whitespace-normal">
@@ -314,9 +324,8 @@ export function UniqueProteinsDialog({
                 </TableRow>
               )}
             </TableBody>
-          </Table>
-          <ScrollBar orientation="horizontal" />
-        </ScrollArea>
+          </table>
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-4 text-xs text-muted-foreground">
           <span>

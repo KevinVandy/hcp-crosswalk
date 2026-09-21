@@ -15,6 +15,7 @@ import { PeptideEvidenceTable } from "@/components/peptide-evidence-table";
 import { buildPeptideEvidenceTsv } from "@/components/peptide-evidence-table";
 import { ProteinDashboard } from "@/components/protein-dashboard";
 import { SequenceAlignment } from "@/components/sequence-alignment";
+import { representativeAccession } from "@/components/unique-proteins-dialog";
 import type {
   ComparisonProject,
   ComparisonRow,
@@ -1141,6 +1142,11 @@ describe("dashboard summaries", () => {
       screen.getByRole("button", { name: "View current unique proteins" }),
     );
     expect(screen.getByText("Current unique protein groups")).toBeTruthy();
+    expect(
+      screen
+        .getByTestId("unique-proteins-scroll-region")
+        .className.includes("overflow-auto"),
+    ).toBe(true);
     expect(screen.getByText("OLD-UNIQUE; OLD-GROUP-MEMBER")).toBeTruthy();
     expect(
       screen.getByText("All 1 candidate pair has 0 shared detected peptides"),
@@ -1164,6 +1170,18 @@ describe("dashboard summaries", () => {
           element.textContent?.includes("· 1 comparison rows") === true,
       ),
     ).toBeTruthy();
+  });
+
+  it("uses one representative when an older project stored a grouped accession string", () => {
+    const grouped = protein("new", "NEW-GROUP", "ABCDE");
+    grouped.accessions = ["NEW-ONE", "NEW-TWO", "NEW-THREE"];
+    grouped.sourceGrouping = {
+      origin: "search-engine",
+      sourceFormat: "skyline-csv",
+      representativeAccession: "NEW-ONE / NEW-TWO / NEW-THREE",
+    };
+
+    expect(representativeAccession(grouped)).toBe("NEW-ONE");
   });
 
   it("opens warning pairs and records an evidence-warning acknowledgement", () => {
