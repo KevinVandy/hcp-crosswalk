@@ -312,7 +312,7 @@ export function UniqueProteinInvestigationDialog({
                 </Button>
               </div>
               <div className="max-h-[45vh] overflow-auto rounded-lg border [scrollbar-gutter:stable]">
-                <table className="w-[1540px] table-fixed caption-bottom text-sm">
+                <table className="w-[1700px] table-fixed caption-bottom text-sm">
                   <TableHeader className="sticky top-0 z-10 bg-popover">
                     <TableRow>
                       <TableHead className="w-14">#</TableHead>
@@ -329,7 +329,7 @@ export function UniqueProteinInvestigationDialog({
                       <TableHead className="w-28 text-right">
                         Old coverage
                       </TableHead>
-                      <TableHead className="w-32 text-right">
+                      <TableHead className="w-40 whitespace-normal text-right leading-tight">
                         Peptides conserved
                       </TableHead>
                       <TableHead className="w-80">Interpretation</TableHead>
@@ -450,7 +450,7 @@ function GroupMatches({
         )}
       </div>
       <div className="max-h-[38vh] overflow-auto rounded-md border">
-        <table className="w-[1320px] table-fixed caption-bottom text-sm">
+        <table className="w-[1440px] table-fixed caption-bottom text-sm">
           <TableHeader className="sticky top-0 z-10 bg-popover">
             <TableRow>
               <TableHead className="w-40">New member</TableHead>
@@ -460,7 +460,7 @@ function GroupMatches({
               <TableHead className="w-24 text-right">Identity</TableHead>
               <TableHead className="w-28 text-right">New coverage</TableHead>
               <TableHead className="w-28 text-right">Old coverage</TableHead>
-              <TableHead className="w-28 text-right">
+              <TableHead className="w-36 whitespace-normal text-right leading-tight">
                 Conserved peptides
               </TableHead>
               <TableHead className="w-32">Alignment</TableHead>

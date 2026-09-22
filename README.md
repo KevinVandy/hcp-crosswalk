@@ -152,6 +152,10 @@ The investigation builds the Old BLAST database once and submits all New-unique 
 
 Investigation results are temporary and read-only. They are not candidate pairs, do not establish database or biological uniqueness, and never change reconciliation decisions, protein groups, exclusions, or report counts. Reselecting the original FASTA files avoids embedding complete databases in project JSON. The source/target implementation is intentionally generalized for subsequent Old-to-New and optional external-reference-proteome investigation updates.
 
+### v0.7.10 Unique-investigation table readability
+
+The New-unique protein investigation gives both peptide-conservation columns additional width and permits their headings to wrap cleanly. This prevents **Peptides conserved**, **Conserved peptides**, and their neighboring headings from overlapping on narrower displays. No investigation calculations, reconciliation data, or saved-project fields changed.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

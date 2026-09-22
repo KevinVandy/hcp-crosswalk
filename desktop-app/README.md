@@ -22,6 +22,8 @@ Version 0.7.8 fixes the Current unique protein groups display for large lists an
 
 Version 0.7.9 adds a read-only batch investigation for current New-search unique protein groups. After reselecting the project’s hash-verified New and Old FASTA files, HCP Crosswalk queries every available New group-member sequence against the complete Old database in one BLAST run, including Old proteins absent from the LC-MS results. The searchable group summary and five best matches per member report bidirectional coverage, identity, Old detection status, and conservation of New detected peptides. Selected pairs open in the complete alignment viewer with detected-peptide underlining. Results remain temporary and never change reconciliation.
 
+Version 0.7.10 widens the peptide-conservation columns in both New-unique investigation result tables and lets their headings wrap cleanly so adjacent headings do not overlap. This is a presentation-only update.
+
 ## Development
 
 ```bash
