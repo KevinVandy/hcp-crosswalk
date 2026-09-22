@@ -140,6 +140,45 @@ const api: DesktopApi = {
     }),
   closeFastaExplorer: (sessionId) =>
     ipcRenderer.invoke(ipcChannels.closeFastaExplorer, sessionId),
+  runUniqueProteinInvestigation: (
+    comparisonId,
+    sourceFastaPath,
+    targetFastaPath,
+  ) =>
+    ipcRenderer.invoke(ipcChannels.runUniqueProteinInvestigation, {
+      comparisonId,
+      sourceFastaPath,
+      targetFastaPath,
+    }),
+  alignUniqueProteinInvestigation: (
+    investigationId,
+    queryAccession,
+    targetAccession,
+  ) =>
+    ipcRenderer.invoke(ipcChannels.alignUniqueProteinInvestigation, {
+      investigationId,
+      queryAccession,
+      targetAccession,
+    }),
+  closeUniqueProteinInvestigation: (investigationId) =>
+    ipcRenderer.invoke(
+      ipcChannels.closeUniqueProteinInvestigation,
+      investigationId,
+    ),
+  cancelUniqueProteinInvestigation: () =>
+    ipcRenderer.invoke(ipcChannels.cancelUniqueProteinInvestigation),
+  onUniqueProteinInvestigationProgress: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      progress: Parameters<typeof listener>[0],
+    ) => listener(progress);
+    ipcRenderer.on(ipcChannels.uniqueProteinInvestigationProgress, handler);
+    return () =>
+      ipcRenderer.removeListener(
+        ipcChannels.uniqueProteinInvestigationProgress,
+        handler,
+      );
+  },
 };
 
 contextBridge.exposeInMainWorld("hcpCrosswalk", api);

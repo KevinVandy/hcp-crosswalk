@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Check,
@@ -92,6 +92,12 @@ const partitionChartConfig = {
 const peptideChartConfig = {
   value: { label: "Peptides", color: "var(--chart-2)" },
 } satisfies ChartConfig;
+
+const UniqueProteinInvestigationDialog = lazy(() =>
+  import("@/components/unique-protein-investigation-dialog").then((module) => ({
+    default: module.UniqueProteinInvestigationDialog,
+  })),
+);
 
 function formatNumber(value: number, digits = 0) {
   return value.toLocaleString(undefined, { maximumFractionDigits: digits });
@@ -285,6 +291,7 @@ function SettingsPanel({
 }
 
 export function ProteinDashboard({
+  comparisonId,
   project,
   onProjectChange,
   onReconciliationDecision,
@@ -305,6 +312,7 @@ export function ProteinDashboard({
   onExportPairFasta,
   onExportAlignmentFigure,
 }: {
+  comparisonId?: string;
   project: ComparisonProject;
   onProjectChange: (project: ComparisonProject) => void;
   onReconciliationDecision?: (
@@ -339,6 +347,7 @@ export function ProteinDashboard({
   const [lastInspectedId, setLastInspectedId] = useState<string>();
   const [showWarnings, setShowWarnings] = useState(false);
   const [showUniqueProteins, setShowUniqueProteins] = useState(false);
+  const [showUniqueInvestigation, setShowUniqueInvestigation] = useState(false);
   const [acknowledgingWarningId, setAcknowledgingWarningId] =
     useState<string>();
   const [warningNote, setWarningNote] = useState("");
@@ -829,7 +838,25 @@ export function ProteinDashboard({
             block: "start",
           });
         }}
+        onInvestigateNew={
+          comparisonId && desktopShell
+            ? () => {
+                setShowUniqueProteins(false);
+                setShowUniqueInvestigation(true);
+              }
+            : undefined
+        }
       />
+      {comparisonId && showUniqueInvestigation && (
+        <Suspense fallback={null}>
+          <UniqueProteinInvestigationDialog
+            open
+            onOpenChange={setShowUniqueInvestigation}
+            comparisonId={comparisonId}
+            labels={databaseLabels}
+          />
+        </Suspense>
+      )}
 
       {reconciliation.warnings.length > 0 ? (
         <Alert className="mt-4 border-amber-300/60 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">

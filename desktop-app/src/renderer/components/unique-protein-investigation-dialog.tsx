@@ -1,0 +1,535 @@
+import { useEffect, useMemo, useState } from "react";
+import { Dna, FolderOpen, LoaderCircle, Search, X } from "lucide-react";
+import { toast } from "sonner";
+
+import { AlignmentView } from "@/components/fasta-explorer";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type {
+  FastaExplorerAlignment,
+  UniqueInvestigationGroup,
+  UniqueInvestigationHit,
+  UniqueProteinInvestigationProgress,
+  UniqueProteinInvestigationResult,
+  WorkbookSelection,
+} from "@shared/ipc";
+
+function statusLabel(hit: UniqueInvestigationHit) {
+  if (hit.targetStatus === "included-detected") return "Detected and included";
+  if (hit.targetStatus === "excluded-or-below-minimum")
+    return "Detected, but excluded/below minimum";
+  return "Not detected";
+}
+
+function statusVariant(hit: UniqueInvestigationHit) {
+  return hit.targetStatus === "included-detected" ? "default" : "outline";
+}
+
+function formatPercent(value: number) {
+  return `${value.toFixed(1)}%`;
+}
+
+function FileChoice({
+  label,
+  description,
+  file,
+  onChoose,
+  disabled,
+}: {
+  label: string;
+  description: string;
+  file?: WorkbookSelection;
+  onChoose: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="rounded-lg border p-4">
+      <p className="text-sm font-semibold">{label}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      <p className="mt-3 min-h-5 break-all font-mono text-xs">
+        {file?.name ?? "No FASTA selected"}
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="mt-3"
+        disabled={disabled}
+        onClick={onChoose}
+      >
+        <FolderOpen /> Choose FASTA
+      </Button>
+    </div>
+  );
+}
+
+export function UniqueProteinInvestigationDialog({
+  open,
+  onOpenChange,
+  comparisonId,
+  labels,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  comparisonId: string;
+  labels: { old: string; new: string };
+}) {
+  const [sourceFile, setSourceFile] = useState<WorkbookSelection>();
+  const [targetFile, setTargetFile] = useState<WorkbookSelection>();
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] =
+    useState<UniqueProteinInvestigationProgress>();
+  const [result, setResult] = useState<UniqueProteinInvestigationResult>();
+  const [query, setQuery] = useState("");
+  const [selectedGroupId, setSelectedGroupId] = useState<string>();
+  const [alignment, setAlignment] = useState<FastaExplorerAlignment>();
+  const [aligning, setAligning] = useState(false);
+
+  useEffect(
+    () => window.hcpCrosswalk.onUniqueProteinInvestigationProgress(setProgress),
+    [],
+  );
+
+  const selectedGroup = result?.groups.find(
+    (group) => group.proteinId === selectedGroupId,
+  );
+  const visibleGroups = useMemo(() => {
+    if (!result) return [];
+    const normalized = query.trim().toLocaleLowerCase();
+    if (!normalized) return result.groups;
+    return result.groups.filter((group) =>
+      [
+        group.representativeAccession,
+        ...group.groupedAccessions,
+        group.proteinName,
+        group.bestHit?.targetAccession ?? "",
+        group.bestHit?.targetName ?? "",
+      ].some((value) => value.toLocaleLowerCase().includes(normalized)),
+    );
+  }, [query, result]);
+
+  const choose = async (side: "source" | "target") => {
+    const file = await window.hcpCrosswalk.selectInputFile("fasta");
+    if (!file) return;
+    if (side === "source") setSourceFile(file);
+    else setTargetFile(file);
+  };
+
+  const closeResult = async () => {
+    if (result)
+      await window.hcpCrosswalk.closeUniqueProteinInvestigation(result.id);
+    setResult(undefined);
+    setSelectedGroupId(undefined);
+    setAlignment(undefined);
+  };
+
+  const run = async () => {
+    if (!sourceFile || !targetFile) return;
+    if (result) await closeResult();
+    setRunning(true);
+    setProgress({
+      stage: "validating",
+      message: "Starting unique-protein investigation…",
+    });
+    try {
+      const generated = await window.hcpCrosswalk.runUniqueProteinInvestigation(
+        comparisonId,
+        sourceFile.path,
+        targetFile.path,
+      );
+      setResult(generated);
+      setSelectedGroupId(generated.groups[0]?.proteinId);
+      toast.success(
+        `${generated.uniqueGroupCount.toLocaleString()} New unique protein groups investigated`,
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unique-protein investigation failed",
+      );
+    } finally {
+      setRunning(false);
+      setProgress(undefined);
+    }
+  };
+
+  const cancel = async () => {
+    await window.hcpCrosswalk.cancelUniqueProteinInvestigation();
+  };
+
+  const inspect = async (hit: UniqueInvestigationHit) => {
+    if (!result) return;
+    setAligning(true);
+    setAlignment(undefined);
+    try {
+      setAlignment(
+        await window.hcpCrosswalk.alignUniqueProteinInvestigation(
+          result.id,
+          hit.queryAccession,
+          hit.targetAccession,
+        ),
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Alignment could not be generated",
+      );
+    } finally {
+      setAligning(false);
+    }
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      if (running) void cancel();
+      void closeResult();
+    }
+    onOpenChange(next);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="h-[94vh] w-[97vw]! max-w-[1700px]! grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0">
+        <DialogHeader className="border-b px-5 py-4 pr-12">
+          <DialogTitle>New-unique protein database investigation</DialogTitle>
+          <DialogDescription>
+            Batch-search every current {labels.new} unique protein group against
+            every sequence in the complete {labels.old} FASTA. This read-only
+            investigation never changes reconciliation.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="min-h-0 space-y-5 overflow-auto p-5">
+          {!result && (
+            <>
+              <Alert>
+                <Dna />
+                <AlertTitle>Select the original project FASTA files</AlertTitle>
+                <AlertDescription>
+                  HCP Crosswalk verifies both files against the SHA-256 hashes
+                  saved during normalization. The New FASTA supplies every
+                  member sequence in each unique group; the Old FASTA supplies
+                  detected and undetected search targets.
+                </AlertDescription>
+              </Alert>
+              <div className="grid gap-4 md:grid-cols-2">
+                <FileChoice
+                  label={`${labels.new} FASTA — query source`}
+                  description="Choose the clean New FASTA used to create this project."
+                  file={sourceFile}
+                  disabled={running}
+                  onChoose={() => void choose("source")}
+                />
+                <FileChoice
+                  label={`${labels.old} FASTA — complete target database`}
+                  description="Choose the clean Old FASTA used to create this project."
+                  file={targetFile}
+                  disabled={running}
+                  onChoose={() => void choose("target")}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  disabled={!sourceFile || !targetFile || running}
+                  onClick={() => void run()}
+                >
+                  {running ? (
+                    <LoaderCircle className="animate-spin" />
+                  ) : (
+                    <Search />
+                  )}
+                  Run batch BLAST investigation
+                </Button>
+                {running && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void cancel()}
+                  >
+                    <X /> Cancel
+                  </Button>
+                )}
+                {progress && (
+                  <span className="text-sm text-muted-foreground">
+                    {progress.message}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+
+          {result && (
+            <>
+              <Alert>
+                <Dna />
+                <AlertTitle>
+                  {result.uniqueGroupCount.toLocaleString()} New unique groups
+                  searched against {result.targetEntryCount.toLocaleString()}{" "}
+                  Old FASTA entries
+                </AlertTitle>
+                <AlertDescription>
+                  {result.queriedMemberCount.toLocaleString()} group-member
+                  sequences queried. Best-hit interpretations are advisory and
+                  do not change unique status or reconciliation decisions.
+                </AlertDescription>
+              </Alert>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative w-full max-w-xl">
+                  <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    aria-label="Search unique-protein investigation results"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search New group or best Old match"
+                    className="pl-8"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void closeResult()}
+                >
+                  Run another investigation
+                </Button>
+              </div>
+              <div className="max-h-[45vh] overflow-auto rounded-lg border [scrollbar-gutter:stable]">
+                <table className="w-[1540px] table-fixed caption-bottom text-sm">
+                  <TableHeader className="sticky top-0 z-10 bg-popover">
+                    <TableRow>
+                      <TableHead className="w-14">#</TableHead>
+                      <TableHead className="w-44">New representative</TableHead>
+                      <TableHead className="w-24 text-right">Members</TableHead>
+                      <TableHead className="w-48">Best Old accession</TableHead>
+                      <TableHead className="w-56">Old-search status</TableHead>
+                      <TableHead className="w-24 text-right">
+                        Identity
+                      </TableHead>
+                      <TableHead className="w-28 text-right">
+                        New coverage
+                      </TableHead>
+                      <TableHead className="w-28 text-right">
+                        Old coverage
+                      </TableHead>
+                      <TableHead className="w-32 text-right">
+                        Peptides conserved
+                      </TableHead>
+                      <TableHead className="w-80">Interpretation</TableHead>
+                      <TableHead className="w-32">Details</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleGroups.map((group, index) => {
+                      const hit = group.bestHit;
+                      return (
+                        <TableRow key={group.proteinId}>
+                          <TableCell className="text-muted-foreground tabular-nums">
+                            {index + 1}
+                          </TableCell>
+                          <TableCell className="whitespace-normal break-all font-mono font-semibold">
+                            {group.representativeAccession}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {group.members.length}
+                          </TableCell>
+                          <TableCell className="whitespace-normal break-all font-mono">
+                            {hit?.targetAccession ?? "No match"}
+                          </TableCell>
+                          <TableCell>
+                            {hit ? (
+                              <Badge variant={statusVariant(hit)}>
+                                {statusLabel(hit)}
+                              </Badge>
+                            ) : (
+                              "—"
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {hit ? formatPercent(hit.identity) : "—"}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {hit ? formatPercent(hit.queryCoverage) : "—"}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {hit ? formatPercent(hit.targetCoverage) : "—"}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {hit
+                              ? `${hit.conservedDetectedPeptides}/${hit.mappedDetectedPeptides}`
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-normal text-xs">
+                            {hit?.interpretation ??
+                              "No Old-database match returned at E ≤ 10."}
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setSelectedGroupId(group.proteinId);
+                                setAlignment(undefined);
+                              }}
+                            >
+                              View matches
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </table>
+              </div>
+
+              {selectedGroup && (
+                <GroupMatches
+                  group={selectedGroup}
+                  labels={labels}
+                  aligning={aligning}
+                  onInspect={(hit) => void inspect(hit)}
+                />
+              )}
+              {alignment && (
+                <AlignmentView alignment={alignment} labels={labels} />
+              )}
+            </>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function GroupMatches({
+  group,
+  labels,
+  aligning,
+  onInspect,
+}: {
+  group: UniqueInvestigationGroup;
+  labels: { old: string; new: string };
+  aligning: boolean;
+  onInspect: (hit: UniqueInvestigationHit) => void;
+}) {
+  return (
+    <section className="space-y-3 rounded-lg border p-4">
+      <div>
+        <h3 className="font-semibold">
+          Top {labels.old} matches for {group.representativeAccession}
+        </h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          The group contains {group.groupedAccessions.length.toLocaleString()}{" "}
+          accession(s), and {group.members.length.toLocaleString()} member
+          sequence(s) were searched. Detected-peptide counts are mapped
+          separately to each {labels.new} member.
+        </p>
+        {group.missingSourceAccessions.length > 0 && (
+          <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+            {group.missingSourceAccessions.length.toLocaleString()} grouped
+            accession(s) were not found in the selected New FASTA.
+          </p>
+        )}
+      </div>
+      <div className="max-h-[38vh] overflow-auto rounded-md border">
+        <table className="w-[1320px] table-fixed caption-bottom text-sm">
+          <TableHeader className="sticky top-0 z-10 bg-popover">
+            <TableRow>
+              <TableHead className="w-40">New member</TableHead>
+              <TableHead className="w-40">Old match</TableHead>
+              <TableHead className="w-72">Old protein name</TableHead>
+              <TableHead className="w-52">Old-search status</TableHead>
+              <TableHead className="w-24 text-right">Identity</TableHead>
+              <TableHead className="w-28 text-right">New coverage</TableHead>
+              <TableHead className="w-28 text-right">Old coverage</TableHead>
+              <TableHead className="w-28 text-right">
+                Conserved peptides
+              </TableHead>
+              <TableHead className="w-32">Alignment</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {group.members.flatMap((member) =>
+              member.hits.length
+                ? member.hits.map((hit) => (
+                    <TableRow
+                      key={`${member.accession}:${hit.targetAccession}`}
+                    >
+                      <TableCell className="break-all font-mono font-semibold">
+                        {member.accession}
+                      </TableCell>
+                      <TableCell className="break-all font-mono">
+                        {hit.targetAccession}
+                      </TableCell>
+                      <TableCell className="whitespace-normal">
+                        {hit.targetName ||
+                          hit.targetDescription ||
+                          "No description"}
+                      </TableCell>
+                      <TableCell>{statusLabel(hit)}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatPercent(hit.identity)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatPercent(hit.queryCoverage)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatPercent(hit.targetCoverage)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {hit.conservedDetectedPeptides}/
+                        {hit.mappedDetectedPeptides}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={aligning}
+                          onClick={() => onInspect(hit)}
+                        >
+                          {aligning ? (
+                            <LoaderCircle className="animate-spin" />
+                          ) : (
+                            <Dna />
+                          )}
+                          Inspect
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                : [
+                    <TableRow key={`${member.accession}:none`}>
+                      <TableCell className="font-mono font-semibold">
+                        {member.accession}
+                      </TableCell>
+                      <TableCell colSpan={8} className="text-muted-foreground">
+                        No Old-database match returned at E ≤ 10.
+                      </TableCell>
+                    </TableRow>,
+                  ],
+            )}
+          </TableBody>
+        </table>
+      </div>
+    </section>
+  );
+}

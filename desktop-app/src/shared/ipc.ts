@@ -188,6 +188,71 @@ export type FastaExplorerAlignment = {
   }>;
 };
 
+export type UniqueInvestigationTargetStatus =
+  "included-detected" | "excluded-or-below-minimum" | "not-detected";
+
+export type UniqueInvestigationHit = {
+  queryAccession: string;
+  targetAccession: string;
+  targetIdentifier: string;
+  targetName: string;
+  targetDescription: string;
+  targetLength: number;
+  targetStatus: UniqueInvestigationTargetStatus;
+  targetProteinGroupAccessions: string[];
+  identity: number;
+  queryCoverage: number;
+  targetCoverage: number;
+  eValue: number;
+  bitScore: number;
+  mappedDetectedPeptides: number;
+  conservedDetectedPeptides: number;
+  querySpecificDetectedPeptides: number;
+  interpretation: string;
+};
+
+export type UniqueInvestigationMember = {
+  accession: string;
+  name: string;
+  length: number;
+  mappedDetectedPeptides: string[];
+  hits: UniqueInvestigationHit[];
+};
+
+export type UniqueInvestigationGroup = {
+  proteinId: string;
+  representativeAccession: string;
+  groupedAccessions: string[];
+  proteinName: string;
+  detectedPeptideCount: number;
+  members: UniqueInvestigationMember[];
+  missingSourceAccessions: string[];
+  bestHit?: UniqueInvestigationHit;
+};
+
+export type UniqueProteinInvestigationResult = {
+  id: string;
+  sourceSide: "new";
+  targetKind: "project-old";
+  sourceLabel: string;
+  targetLabel: string;
+  sourceFastaFileName: string;
+  targetFastaFileName: string;
+  sourceFastaSha256: string;
+  targetFastaSha256: string;
+  generatedAt: string;
+  targetEntryCount: number;
+  uniqueGroupCount: number;
+  queriedMemberCount: number;
+  parameters: Record<string, string | number | boolean>;
+  groups: UniqueInvestigationGroup[];
+};
+
+export type UniqueProteinInvestigationProgress = {
+  stage: "validating" | "database" | "searching" | "summarizing";
+  message: string;
+};
+
 export type DesktopApi = {
   selectWorkbook: () => Promise<WorkbookSelection | undefined>;
   selectInputFile: (
@@ -298,6 +363,21 @@ export type DesktopApi = {
     limit?: number,
   ) => Promise<FastaExplorerEntry[]>;
   closeFastaExplorer: (sessionId: string) => Promise<void>;
+  runUniqueProteinInvestigation: (
+    comparisonId: string,
+    sourceFastaPath: string,
+    targetFastaPath: string,
+  ) => Promise<UniqueProteinInvestigationResult>;
+  alignUniqueProteinInvestigation: (
+    investigationId: string,
+    queryAccession: string,
+    targetAccession: string,
+  ) => Promise<FastaExplorerAlignment>;
+  closeUniqueProteinInvestigation: (investigationId: string) => Promise<void>;
+  cancelUniqueProteinInvestigation: () => Promise<boolean>;
+  onUniqueProteinInvestigationProgress: (
+    listener: (progress: UniqueProteinInvestigationProgress) => void,
+  ) => () => void;
 };
 
 export const ipcChannels = {
@@ -338,6 +418,11 @@ export const ipcChannels = {
   alignFastaExplorer: "fasta-explorer:align",
   findFastaSimilar: "fasta-explorer:similar",
   closeFastaExplorer: "fasta-explorer:close",
+  runUniqueProteinInvestigation: "unique-investigation:run",
+  alignUniqueProteinInvestigation: "unique-investigation:align",
+  closeUniqueProteinInvestigation: "unique-investigation:close",
+  cancelUniqueProteinInvestigation: "unique-investigation:cancel",
+  uniqueProteinInvestigationProgress: "unique-investigation:progress",
 } as const;
 
 export type WorkerAnalysisRequest = AnalysisRequest & {

@@ -1757,6 +1757,7 @@ export function DesktopApp() {
             </div>
           ) : project && activeId ? (
             <ProteinDashboard
+              comparisonId={activeId}
               project={project}
               onProjectChange={handleProjectChange}
               onReconciliationDecision={handleReconciliationDecision}

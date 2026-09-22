@@ -20,6 +20,8 @@ Version 0.7.7 replaces the separate FASTA search match-mode controls with typed,
 
 Version 0.7.8 fixes the Current unique protein groups display for large lists and unusually large native protein groups. The table uses a bounded native horizontal/vertical scroll region, fixed column widths, and wrapped accession text so every detail column stays reachable. Older projects whose representative field contains a grouped accession string display one representative without modifying the stored group or project.
 
+Version 0.7.9 adds a read-only batch investigation for current New-search unique protein groups. After reselecting the project’s hash-verified New and Old FASTA files, HCP Crosswalk queries every available New group-member sequence against the complete Old database in one BLAST run, including Old proteins absent from the LC-MS results. The searchable group summary and five best matches per member report bidirectional coverage, identity, Old detection status, and conservation of New detected peptides. Selected pairs open in the complete alignment viewer with detected-peptide underlining. Results remain temporary and never change reconciliation.
+
 ## Development
 
 ```bash

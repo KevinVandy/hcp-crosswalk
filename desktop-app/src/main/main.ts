@@ -70,6 +70,11 @@ import {
   getFastaExplorerDetails,
   searchFastaExplorer,
 } from "./fasta-explorer";
+import {
+  alignUniqueProteinInvestigation,
+  closeUniqueProteinInvestigation,
+  runUniqueProteinInvestigation,
+} from "./unique-protein-investigation";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
@@ -79,6 +84,7 @@ const updatePreviewEnabled =
   !app.isPackaged && process.env.HCP_CROSSWALK_UPDATE_PREVIEW === "1";
 let mainWindow: BrowserWindow | undefined;
 let activeAnalysis: { jobId: string; worker: Worker } | undefined;
+let activeUniqueInvestigation: AbortController | undefined;
 let desktopUpdater: DesktopUpdater | undefined;
 
 if (squirrelStartup) app.quit();
@@ -493,6 +499,61 @@ function registerIpc() {
   ipcMain.handle(ipcChannels.closeFastaExplorer, (_event, sessionId: string) =>
     closeFastaExplorerSession(sessionId),
   );
+  ipcMain.handle(
+    ipcChannels.runUniqueProteinInvestigation,
+    async (
+      event,
+      input: {
+        comparisonId: string;
+        sourceFastaPath: string;
+        targetFastaPath: string;
+      },
+    ) => {
+      if (activeUniqueInvestigation)
+        throw new Error("A unique-protein investigation is already running.");
+      const loaded = await loadStoredComparison(input.comparisonId);
+      if (loaded.version !== 2)
+        throw new Error(
+          "Unique-protein investigation requires a current version-2 project.",
+        );
+      const controller = new AbortController();
+      activeUniqueInvestigation = controller;
+      try {
+        return await runUniqueProteinInvestigation({
+          project: loaded,
+          sourceFastaPath: input.sourceFastaPath,
+          targetFastaPath: input.targetFastaPath,
+          blastBinDirectory: resolveBlastBinDirectory(),
+          signal: controller.signal,
+          onProgress: (progress) =>
+            event.sender.send(
+              ipcChannels.uniqueProteinInvestigationProgress,
+              progress,
+            ),
+        });
+      } finally {
+        if (activeUniqueInvestigation === controller)
+          activeUniqueInvestigation = undefined;
+      }
+    },
+  );
+  ipcMain.handle(ipcChannels.alignUniqueProteinInvestigation, (_event, input) =>
+    alignUniqueProteinInvestigation({
+      ...input,
+      blastBinDirectory: resolveBlastBinDirectory(),
+    }),
+  );
+  ipcMain.handle(
+    ipcChannels.closeUniqueProteinInvestigation,
+    (_event, investigationId: string) =>
+      closeUniqueProteinInvestigation(investigationId),
+  );
+  ipcMain.handle(ipcChannels.cancelUniqueProteinInvestigation, () => {
+    if (!activeUniqueInvestigation) return false;
+    activeUniqueInvestigation.abort();
+    activeUniqueInvestigation = undefined;
+    return true;
+  });
   ipcMain.handle(ipcChannels.listComparisons, () => listStoredComparisons());
   ipcMain.handle(ipcChannels.loadComparison, (_event, comparisonId: string) =>
     loadStoredComparison(comparisonId),
