@@ -132,28 +132,32 @@ function targetStatus(
   return "not-detected";
 }
 
-function interpretation(hit: {
-  targetStatus: UniqueInvestigationTargetStatus;
-  identity: number;
-  queryCoverage: number;
-  mappedDetectedPeptides: number;
-  conservedDetectedPeptides: number;
-}) {
+function interpretation(
+  hit: {
+    targetStatus: UniqueInvestigationTargetStatus;
+    identity: number;
+    queryCoverage: number;
+    mappedDetectedPeptides: number;
+    conservedDetectedPeptides: number;
+  },
+  sourceLabel: string,
+  targetLabel: string,
+) {
   if (hit.targetStatus === "included-detected")
-    return "Old-database homolog was detected; inspect why no equivalence mapping was accepted.";
+    return `${targetLabel} homolog was detected; inspect why no equivalence mapping was accepted.`;
   if (hit.targetStatus === "excluded-or-below-minimum")
-    return "Old-database homolog occurred in the Old results but is currently excluded or below the protein minimum.";
+    return `${targetLabel} homolog occurred in that search but is currently excluded or below the protein minimum.`;
   const strong = hit.identity >= 80 && hit.queryCoverage >= 80;
   const allConserved =
     hit.mappedDetectedPeptides > 0 &&
     hit.conservedDetectedPeptides === hit.mappedDetectedPeptides;
   if (strong && allConserved)
-    return "Strong undetected Old-database homolog; all mapped New detected peptides are conserved.";
+    return `Strong undetected ${targetLabel} homolog; all mapped ${sourceLabel} detected peptides are conserved.`;
   if (strong)
-    return "Strong Old-database homolog was not detected in the Old search.";
+    return `Strong ${targetLabel} homolog was not detected in that search.`;
   if (allConserved)
-    return "Partial or distant Old-database match; all mapped New detected peptides are conserved.";
-  return "Partial or distant Old-database match; inspect alignment and peptide locations.";
+    return `Partial or distant ${targetLabel} match; all mapped ${sourceLabel} detected peptides are conserved.`;
+  return `Partial or distant ${targetLabel} match; inspect alignment and peptide locations.`;
 }
 
 function fastaEntry(
@@ -211,9 +215,10 @@ export async function runUniqueProteinInvestigation(input: {
   onProgress?: Progress;
 }): Promise<UniqueProteinInvestigationResult> {
   const progress = input.onProgress ?? (() => undefined);
+  const labels = projectDatabaseLabels(input.project);
   progress({
     stage: "validating",
-    message: "Reading and validating the New and Old FASTA files…",
+    message: `Reading and validating the ${labels.new} and ${labels.old} FASTA files…`,
   });
   const [sourceBuffer, targetBuffer] = await Promise.all([
     readFile(input.sourceFastaPath),
@@ -221,8 +226,16 @@ export async function runUniqueProteinInvestigation(input: {
   ]);
   const sourceHash = sha256(sourceBuffer);
   const targetHash = sha256(targetBuffer);
-  verifyHash(sourceHash, input.project.normalization?.newFastaSha256, "New");
-  verifyHash(targetHash, input.project.normalization?.oldFastaSha256, "Old");
+  verifyHash(
+    sourceHash,
+    input.project.normalization?.newFastaSha256,
+    labels.new,
+  );
+  verifyHash(
+    targetHash,
+    input.project.normalization?.oldFastaSha256,
+    labels.old,
+  );
   const source = parseFasta(sourceBuffer);
   const target = parseFasta(targetBuffer);
   const effective = effectiveDatabases(input.project);
@@ -238,7 +251,9 @@ export async function runUniqueProteinInvestigation(input: {
     uniqueIds.has(protein.id),
   );
   if (!uniqueProteins.length)
-    throw new Error("There are no current New-search unique protein groups.");
+    throw new Error(
+      `There are no current ${labels.new} unique protein groups.`,
+    );
 
   const sourceMembers = new Map<string, SourceMember>();
   const queryRecords: Array<{
@@ -335,7 +350,7 @@ export async function runUniqueProteinInvestigation(input: {
     ]);
     progress({
       stage: "database",
-      message: `Building one BLAST database from ${targets.length.toLocaleString()} Old FASTA entries…`,
+      message: `Building one BLAST database from ${targets.length.toLocaleString()} ${labels.old} FASTA entries…`,
     });
     await run(
       blastExecutable(input.blastBinDirectory, "makeblastdb"),
@@ -344,7 +359,7 @@ export async function runUniqueProteinInvestigation(input: {
     );
     progress({
       stage: "searching",
-      message: `Searching ${queryRecords.length.toLocaleString()} New protein-group members against the complete Old FASTA…`,
+      message: `Searching ${queryRecords.length.toLocaleString()} ${labels.new} protein-group members against the complete ${labels.old} FASTA…`,
     });
     await run(
       blastExecutable(input.blastBinDirectory, "blastp"),
@@ -420,7 +435,7 @@ export async function runUniqueProteinInvestigation(input: {
         querySpecificDetectedPeptides: mapped.length - conserved,
         interpretation: "",
       };
-      hit.interpretation = interpretation(hit);
+      hit.interpretation = interpretation(hit, labels.new, labels.old);
       entries.push(hit);
       entries.sort((left, right) => right.bitScore - left.bitScore);
       hitsByQuery.set(query.id, entries.slice(0, 5));
@@ -473,7 +488,6 @@ export async function runUniqueProteinInvestigation(input: {
       },
     ),
   );
-  const labels = projectDatabaseLabels(input.project);
   const id = randomUUID();
   const result: UniqueProteinInvestigationResult = {
     id,

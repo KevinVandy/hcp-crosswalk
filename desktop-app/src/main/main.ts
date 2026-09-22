@@ -382,7 +382,9 @@ function registerIpc() {
     async (event, request: AnalysisRequest) => {
       if (activeAnalysis) throw new Error("A comparison is already running.");
       if (!request.oldPath || !request.newPath)
-        throw new Error("Choose both Old and New search-result files.");
+        throw new Error(
+          "Choose search-result files for both Database A and Database B.",
+        );
       const jobId = crypto.randomUUID();
       const worker = new Worker(path.join(__dirname, "analysis-worker.js"));
       activeAnalysis = { jobId, worker };
@@ -465,7 +467,9 @@ function registerIpc() {
       },
     ) => {
       if (!input.oldPath || !input.newPath)
-        throw new Error("Choose both Old and New FASTA files.");
+        throw new Error(
+          "Choose FASTA files for both Database A and Database B.",
+        );
       const loaded = input.comparisonId
         ? await loadStoredComparison(input.comparisonId)
         : undefined;

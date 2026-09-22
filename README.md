@@ -156,6 +156,12 @@ Investigation results are temporary and read-only. They are not candidate pairs,
 
 The New-unique protein investigation gives both peptide-conservation columns additional width and permits their headings to wrap cleanly. This prevents **Peptides conserved**, **Conserved peptides**, and their neighboring headings from overlapping on narrower displays. No investigation calculations, reconciliation data, or saved-project fields changed.
 
+### v0.7.11 General database display names
+
+New projects now begin with neutral **Database A** and **Database B** roles rather than assuming that the comparison is Old UniProt versus New UniProt. Selecting search-result or FASTA files suggests concise display names from recognizable database, release, proteome, and species terms—including UniProt, NCBI, RefSeq, Ensembl, CHO, mouse, rat, and human—and the analyst can replace either suggestion with a name of up to 32 characters. A one-click filename-suggestion control is available during setup. Database A remains the left/reference side and Database B remains the right/comparison side internally, so changing a display name never changes data orientation or analysis.
+
+The selected names now propagate through setup progress, normalization review, dashboard summaries and settings, unique-protein monitoring, New-unique database investigation, peptide evidence, alignment annotations, and major Excel report headers. Stable Excel worksheet names and the internal `old`/`new` data keys are retained for automation and saved-project compatibility. Existing projects open unchanged, retain their saved names, and can be renamed from the dashboard at any time.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

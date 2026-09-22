@@ -42,6 +42,7 @@ export type NormalizationPreviewRequest = {
   oldFastaPath: string;
   newFastaPath: string;
   settings: NormalizationSettings;
+  databaseLabels?: DatabaseLabels;
 };
 
 export type AnalysisProgress = {

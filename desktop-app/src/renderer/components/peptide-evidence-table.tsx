@@ -273,6 +273,28 @@ const headerTooltips: Record<string, string> = {
     "The integrated MS1 area reported for each New-search peptide occurrence. Compare it within the same experiment and search context rather than treating it as an absolute concentration.",
 };
 
+function databaseAwareHeaderTooltip(
+  id: string,
+  labels: { old: string; new: string },
+) {
+  const side = id.startsWith("old")
+    ? "old"
+    : id.startsWith("new")
+      ? "new"
+      : undefined;
+  if (!side) return headerTooltips[id];
+  const label = labels[side];
+  if (id.endsWith("Search"))
+    return `These values come only from the ${label} search result and describe observed MS evidence assigned to that protein.`;
+  if (id.endsWith("Detected"))
+    return `Yes means this peptide had an identified evidence row assigned to the ${label} protein. This is experimental detection, not in-silico sequence mapping.`;
+  if (id.endsWith("Position"))
+    return `The one-based start and end residue positions reported for the peptide in the ${label} protein.`;
+  if (id.endsWith("Area"))
+    return `The integrated MS1 area reported for each ${label} peptide occurrence. It is an abundance-related signal rather than an absolute concentration.`;
+  return headerTooltips[id];
+}
+
 function SequenceContext({
   label,
   tone,
@@ -441,11 +463,20 @@ export function PeptideEvidenceTable({
                       >
                         <HelpLabel
                           tooltip={
-                            headerTooltips[header.column.id] ??
+                            databaseAwareHeaderTooltip(
+                              header.column.id,
+                              databaseLabels,
+                            ) ??
                             "This heading groups the fields reported for one database search."
                           }
                         >
-                          <table.FlexRender header={header} />
+                          {header.column.id === "oldSearch" ? (
+                            databaseLabels.old
+                          ) : header.column.id === "newSearch" ? (
+                            databaseLabels.new
+                          ) : (
+                            <table.FlexRender header={header} />
+                          )}
                         </HelpLabel>
                       </Button>
                     )}

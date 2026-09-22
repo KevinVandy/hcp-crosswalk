@@ -72,6 +72,7 @@ import type {
 } from "@shared/ipc";
 import {
   cleanDatabaseLabel,
+  newComparisonDatabaseLabels,
   projectDatabaseLabels,
   suggestDatabaseLabel,
 } from "@shared/database-labels";
@@ -248,9 +249,13 @@ function NewComparisonWorkspace({
   const [newFile, setNewFile] = useState<WorkbookSelection>();
   const [oldFasta, setOldFasta] = useState<WorkbookSelection>();
   const [newFasta, setNewFasta] = useState<WorkbookSelection>();
-  const [databaseLabels, setDatabaseLabels] = useState({
-    old: "Old",
-    new: "New",
+  const [databaseLabels, setDatabaseLabels] = useState<{
+    old: string;
+    new: string;
+  }>({ ...newComparisonDatabaseLabels });
+  const [databaseLabelEdited, setDatabaseLabelEdited] = useState({
+    old: false,
+    new: false,
   });
   const [normalizationSettings, setNormalizationSettings] =
     useState<NormalizationSettings>(defaultNormalizationSettings);
@@ -290,13 +295,15 @@ function NewComparisonWorkspace({
     if (kind === "fasta")
       side === "old" ? setOldFasta(selected) : setNewFasta(selected);
     else side === "old" ? setOldFile(selected) : setNewFile(selected);
-    setDatabaseLabels((current) => ({
-      ...current,
-      [side]: suggestDatabaseLabel(
-        selected.name,
-        side === "old" ? "Old" : "New",
-      ),
-    }));
+    if (!databaseLabelEdited[side]) {
+      setDatabaseLabels((current) => ({
+        ...current,
+        [side]: suggestDatabaseLabel(
+          selected.name,
+          side === "old" ? "Database A" : "Database B",
+        ),
+      }));
+    }
     invalidatePreview();
   };
 
@@ -310,7 +317,8 @@ function NewComparisonWorkspace({
     setNewFile(undefined);
     setOldFasta(undefined);
     setNewFasta(undefined);
-    setDatabaseLabels({ old: "Old", new: "New" });
+    setDatabaseLabels({ ...newComparisonDatabaseLabels });
+    setDatabaseLabelEdited({ old: false, new: false });
     invalidatePreview();
   };
 
@@ -349,6 +357,10 @@ function NewComparisonWorkspace({
         oldFastaPath: oldFasta.path,
         newFastaPath: newFasta.path,
         settings: normalizationSettings,
+        databaseLabels: {
+          old: cleanDatabaseLabel(databaseLabels.old, "Database A"),
+          new: cleanDatabaseLabel(databaseLabels.new, "Database B"),
+        },
       });
       setNormalizationPreview(preview);
       setNormalizationDecisions({});
@@ -429,8 +441,8 @@ function NewComparisonWorkspace({
         settings,
         inputFormat,
         databaseLabels: {
-          old: cleanDatabaseLabel(databaseLabels.old, "Old"),
-          new: cleanDatabaseLabel(databaseLabels.new, "New"),
+          old: cleanDatabaseLabel(databaseLabels.old, "Database A"),
+          new: cleanDatabaseLabel(databaseLabels.new, "Database B"),
         },
         ...(normalizedImport
           ? {
@@ -471,8 +483,8 @@ function NewComparisonWorkspace({
           Crosswalk two proteomic search results
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Normalize Old and New search evidence, then compare the resulting
-          protein databases. All files and processing stay on this computer.
+          Name and normalize two search databases, then compare the resulting
+          protein evidence. All files and processing stay on this computer.
         </p>
       </div>
 
@@ -519,14 +531,14 @@ function NewComparisonWorkspace({
 
       <div className="grid gap-4 md:grid-cols-2">
         <FileChoice
-          label={`${databaseLabels.old || "Old"} database search`}
-          tooltip={`Choose the ${sourceLabel} result produced against the older protein database.`}
+          label={`${databaseLabels.old || "Database A"} search results`}
+          tooltip={`Choose the ${sourceLabel} result for Database A. Database A is the left/reference side of the comparison; it does not have to be older.`}
           description={
             inputFormat === "skyline"
-              ? "Old legacy Skyline results"
+              ? "Database A legacy Skyline results"
               : inputFormat === "skyline-csv"
-                ? "Old Skyline .csv results"
-                : "Old ProteinPilot .txt results"
+                ? "Database A Skyline .csv results"
+                : "Database A ProteinPilot .txt results"
           }
           selection={oldFile}
           onChoose={() => void choose("old")}
@@ -539,14 +551,14 @@ function NewComparisonWorkspace({
           }
         />
         <FileChoice
-          label={`${databaseLabels.new || "New"} database search`}
-          tooltip={`Choose the ${sourceLabel} result produced against the newer protein database.`}
+          label={`${databaseLabels.new || "Database B"} search results`}
+          tooltip={`Choose the ${sourceLabel} result for Database B. Database B is the right/comparison side; it does not have to be newer.`}
           description={
             inputFormat === "skyline"
-              ? "New legacy Skyline results"
+              ? "Database B legacy Skyline results"
               : inputFormat === "skyline-csv"
-                ? "New Skyline .csv results"
-                : "New ProteinPilot .txt results"
+                ? "Database B Skyline .csv results"
+                : "Database B ProteinPilot .txt results"
           }
           selection={newFile}
           onChoose={() => void choose("new")}
@@ -561,17 +573,17 @@ function NewComparisonWorkspace({
         {normalizedImport && (
           <>
             <FileChoice
-              label={`${databaseLabels.old || "Old"} clean CHO FASTA`}
-              tooltip="This FASTA is the authoritative Old HCP scope. It must contain clean Cricetulus griseus entries (OX=10029) and no decoys, contaminants, enzymes, or product sequences."
-              description="Old UniProt or NCBI CHO FASTA"
+              label={`${databaseLabels.old || "Database A"} clean FASTA`}
+              tooltip="This FASTA defines the authoritative protein scope for Database A. For a CHO HCP project, use a clean CHO FASTA without decoys, contaminants, enzymes, or product sequences."
+              description="Database A UniProt, NCBI, or other supported FASTA"
               selection={oldFasta}
               onChoose={() => void choose("old", "fasta")}
               emptyHint="Choose a .fasta, .fa, or .faa file"
             />
             <FileChoice
-              label={`${databaseLabels.new || "New"} clean CHO FASTA`}
-              tooltip="This FASTA is the authoritative New HCP scope. It must contain clean Cricetulus griseus entries (OX=10029) and no decoys, contaminants, enzymes, or product sequences."
-              description="New UniProt or NCBI CHO FASTA"
+              label={`${databaseLabels.new || "Database B"} clean FASTA`}
+              tooltip="This FASTA defines the authoritative protein scope for Database B. For a CHO HCP project, use a clean CHO FASTA without decoys, contaminants, enzymes, or product sequences."
+              description="Database B UniProt, NCBI, or other supported FASTA"
               selection={newFasta}
               onChoose={() => void choose("new", "fasta")}
               emptyHint="Choose a .fasta, .fa, or .faa file"
@@ -582,41 +594,83 @@ function NewComparisonWorkspace({
 
       <Card className="mt-5">
         <CardHeader>
-          <CardTitle>Database nicknames</CardTitle>
+          <CardTitle>Database display names</CardTitle>
           <CardDescription>
-            Short labels are suggested from selected filenames. Edit them for
-            comparisons such as NCBI_1 vs NCBI_2 or NCBI_new vs UniProt_new.
+            These names appear throughout the project, alignment displays, and
+            reports. File selections suggest concise names, or enter your own
+            for comparisons such as UniProt New vs NCBI New or NCBI CHO vs NCBI
+            Mouse. Database A and Database B remain stable internal roles.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <label className="space-y-1.5 text-xs font-medium">
-            First database nickname
+            Database A display name
             <Input
-              aria-label="First comparison database nickname"
+              aria-label="Database A display name"
               value={databaseLabels.old}
               maxLength={32}
-              onChange={(event) =>
+              onChange={(event) => {
+                setDatabaseLabelEdited((current) => ({
+                  ...current,
+                  old: true,
+                }));
                 setDatabaseLabels((current) => ({
                   ...current,
                   old: event.target.value,
-                }))
-              }
+                }));
+              }}
             />
+            <span className="block font-normal text-muted-foreground">
+              Left/reference side; not necessarily older
+            </span>
           </label>
           <label className="space-y-1.5 text-xs font-medium">
-            Second database nickname
+            Database B display name
             <Input
-              aria-label="Second comparison database nickname"
+              aria-label="Database B display name"
               value={databaseLabels.new}
               maxLength={32}
-              onChange={(event) =>
+              onChange={(event) => {
+                setDatabaseLabelEdited((current) => ({
+                  ...current,
+                  new: true,
+                }));
                 setDatabaseLabels((current) => ({
                   ...current,
                   new: event.target.value,
-                }))
-              }
+                }));
+              }}
             />
+            <span className="block font-normal text-muted-foreground">
+              Right/comparison side; not necessarily newer
+            </span>
           </label>
+          <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!oldFile && !newFile && !oldFasta && !newFasta}
+              onClick={() => {
+                setDatabaseLabels({
+                  old: suggestDatabaseLabel(
+                    oldFasta?.name ?? oldFile?.name ?? "",
+                    "Database A",
+                  ),
+                  new: suggestDatabaseLabel(
+                    newFasta?.name ?? newFile?.name ?? "",
+                    "Database B",
+                  ),
+                });
+                setDatabaseLabelEdited({ old: false, new: false });
+              }}
+            >
+              <Database /> Use filename suggestions
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              You can revise these names later without changing results.
+            </span>
+          </div>
         </CardContent>
       </Card>
 
@@ -822,7 +876,7 @@ function NewComparisonWorkspace({
                     (summary) => (
                       <div key={summary.side} className="rounded-lg border p-4">
                         <p className="font-semibold">
-                          {summary.side === "old" ? "Old" : "New"} normalization
+                          {databaseLabels[summary.side]} normalization
                         </p>
                         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                           <dt className="text-muted-foreground">Source rows</dt>
@@ -933,7 +987,7 @@ function NewComparisonWorkspace({
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <Badge variant="outline">
-                                  {item.side === "old" ? "Old" : "New"}
+                                  {databaseLabels[item.side]}
                                 </Badge>
                                 <Badge variant="secondary">
                                   {item.kind.replaceAll("-", " ")}
@@ -1099,9 +1153,9 @@ function NewComparisonWorkspace({
             }
           />
           <SettingSlider
-            label="Old coverage"
-            tooltip="Requires the selected BLAST HSP chain to cover this fraction of the complete Old reference protein. It prevents one short shared region from looking like a full crosswalk."
-            detail="Minimum aligned Old coverage"
+            label={`${databaseLabels.old} coverage`}
+            tooltip={`Requires the selected BLAST HSP chain to cover this fraction of the complete ${databaseLabels.old} reference protein. It prevents one short shared region from looking like a full crosswalk.`}
+            detail={`Minimum aligned ${databaseLabels.old} coverage`}
             value={settings.oldCoverageThreshold}
             suffix="%"
             min={0}
@@ -1112,7 +1166,7 @@ function NewComparisonWorkspace({
           />
           <SettingSlider
             label="Shared detected peptides"
-            tooltip="Requires this many distinct unmodified peptide sequences to have observed MS evidence for both the Old and New records. This is stricter than merely finding a peptide sequence in the opposite protein."
+            tooltip={`Requires this many distinct unmodified peptide sequences to have observed MS evidence for both the ${databaseLabels.old} and ${databaseLabels.new} records. This is stricter than merely finding a peptide sequence in the opposite protein.`}
             detail="Minimum experimental peptide intersection"
             value={settings.minimumSharedPeptides}
             min={1}
@@ -1122,9 +1176,9 @@ function NewComparisonWorkspace({
             }
           />
           <SettingSlider
-            label="New coverage"
-            tooltip="Requires the selected BLAST HSP chain to cover this fraction of the complete New candidate. It works with Old coverage to prevent fragments and extensions from being mistaken for full-length counterparts."
-            detail="Minimum aligned New coverage"
+            label={`${databaseLabels.new} coverage`}
+            tooltip={`Requires the selected BLAST HSP chain to cover this fraction of the complete ${databaseLabels.new} candidate. It works with ${databaseLabels.old} coverage to prevent fragments and extensions from being mistaken for full-length counterparts.`}
+            detail={`Minimum aligned ${databaseLabels.new} coverage`}
             value={settings.newCoverageThreshold}
             suffix="%"
             min={0}
@@ -1135,7 +1189,7 @@ function NewComparisonWorkspace({
           />
           <SettingSlider
             label="Shared containment"
-            tooltip="Divides the shared detected-peptide count by the smaller of the Old and New detected-peptide sets. This asks how completely the smaller experimental evidence set is explained by the same candidate pair."
+            tooltip={`Divides the shared detected-peptide count by the smaller of the ${databaseLabels.old} and ${databaseLabels.new} detected-peptide sets. This asks how completely the smaller experimental evidence set is explained by the same candidate pair.`}
             detail="Minimum shared fraction of smaller evidence set"
             value={settings.minimumSharedPercent}
             suffix="%"

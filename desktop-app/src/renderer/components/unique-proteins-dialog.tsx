@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { projectDatabaseLabels } from "@shared/database-labels";
 import type {
   ComparisonProject,
   ComparisonRow,
@@ -160,6 +161,7 @@ export function UniqueProteinsDialog({
 }) {
   const [side, setSide] = useState<DatabaseSide>("old");
   const [query, setQuery] = useState("");
+  const databaseLabels = projectDatabaseLabels(project);
   const rows = useMemo(
     () => deriveUniqueProteinRows(project, reconciliation, effectiveProteins),
     [effectiveProteins, project, reconciliation],
@@ -200,11 +202,11 @@ export function UniqueProteinsDialog({
           >
             <TabsList>
               <TabsTrigger value="old">
-                Old search
+                {databaseLabels.old}
                 <Badge variant="secondary">{counts.old.toLocaleString()}</Badge>
               </TabsTrigger>
               <TabsTrigger value="new">
-                New search
+                {databaseLabels.new}
                 <Badge variant="secondary">{counts.new.toLocaleString()}</Badge>
               </TabsTrigger>
             </TabsList>
@@ -223,8 +225,8 @@ export function UniqueProteinsDialog({
 
         <p className="px-5 text-xs text-muted-foreground">
           Showing {visibleRows.length.toLocaleString()} of{" "}
-          {counts[side].toLocaleString()} {side === "old" ? "Old" : "New"}{" "}
-          unique protein groups.
+          {counts[side].toLocaleString()} {databaseLabels[side]} unique protein
+          groups.
         </p>
 
         <div
@@ -337,7 +339,8 @@ export function UniqueProteinsDialog({
           <div className="flex flex-wrap items-center gap-2">
             {side === "new" && onInvestigateNew && counts.new > 0 && (
               <Button type="button" onClick={onInvestigateNew}>
-                Investigate New against complete Old FASTA
+                Investigate {databaseLabels.new} against complete{" "}
+                {databaseLabels.old} FASTA
               </Button>
             )}
             <Button

@@ -148,9 +148,11 @@ function ThresholdControl({
 function SettingsPanel({
   settings,
   onChange,
+  databaseLabels,
 }: {
   settings: AnalysisSettings;
   onChange: (settings: AnalysisSettings) => void;
+  databaseLabels: { old: string; new: string };
 }) {
   const set = <TKey extends keyof AnalysisSettings>(
     key: TKey,
@@ -186,21 +188,23 @@ function SettingsPanel({
             onChange={(value) => set("identityThreshold", value)}
           />
           <ThresholdControl
-            label="Old coverage"
-            tooltip="The minimum percentage of the complete Old protein covered by the selected BLAST HSP chain. Requiring substantial Old coverage prevents a short shared domain from representing the full reference protein."
+            label={`${databaseLabels.old} coverage`}
+            tooltip={`The minimum percentage of the complete ${databaseLabels.old} protein covered by the selected BLAST HSP chain. Requiring substantial coverage prevents a short shared domain from representing the full reference protein.`}
             value={settings.oldCoverageThreshold}
             onChange={(value) => set("oldCoverageThreshold", value)}
           />
           <ThresholdControl
-            label="New coverage"
-            tooltip="The minimum percentage of the complete New candidate covered by the selected BLAST HSP chain. Comparing it with Old coverage helps distinguish full-length counterparts from fragments or extensions."
+            label={`${databaseLabels.new} coverage`}
+            tooltip={`The minimum percentage of the complete ${databaseLabels.new} candidate covered by the selected BLAST HSP chain. Comparing it with ${databaseLabels.old} coverage helps distinguish full-length counterparts from fragments or extensions.`}
             value={settings.newCoverageThreshold}
             onChange={(value) => set("newCoverageThreshold", value)}
           />
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div>
               <p className="text-xs font-medium">
-                <HelpLabel tooltip="When enabled, identity, Old coverage, and New coverage must all meet their thresholds. When disabled, any one can pass, which is deliberately permissive for partial or uneven sequence relationships.">
+                <HelpLabel
+                  tooltip={`When enabled, identity, ${databaseLabels.old} coverage, and ${databaseLabels.new} coverage must all meet their thresholds. When disabled, any one can pass, which is deliberately permissive for partial or uneven sequence relationships.`}
+                >
                   Require every sequence gate
                 </HelpLabel>
               </p>
@@ -224,7 +228,7 @@ function SettingsPanel({
           </p>
           <ThresholdControl
             label="Shared detected peptides"
-            tooltip="The minimum number of distinct unmodified peptide sequences observed for both the Old protein and New candidate. The default requires one shared detected peptide; increasing it makes the Likely equivalent gate more selective."
+            tooltip={`The minimum number of distinct unmodified peptide sequences observed for both the ${databaseLabels.old} protein and ${databaseLabels.new} candidate. The default requires one shared detected peptide; increasing it makes the Likely equivalent gate more selective.`}
             value={settings.minimumSharedPeptides}
             max={15}
             suffix=""
@@ -232,7 +236,7 @@ function SettingsPanel({
           />
           <ThresholdControl
             label="Shared containment"
-            tooltip="Shared containment divides shared detected peptides by the smaller of the Old and New detected-peptide sets. It asks whether the smaller experimental evidence set is substantially explained by the same protein pair."
+            tooltip={`Shared containment divides shared detected peptides by the smaller of the ${databaseLabels.old} and ${databaseLabels.new} detected-peptide sets. It asks whether the smaller experimental evidence set is substantially explained by the same protein pair.`}
             value={settings.minimumSharedPercent}
             onChange={(value) => set("minimumSharedPercent", value)}
           />
@@ -253,7 +257,9 @@ function SettingsPanel({
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div>
               <p className="text-xs font-medium">
-                <HelpLabel tooltip="A proteotypic peptide sequence occurs in only one retained detected protein-sequence group on its database side. Enabling this analysis option removes shared peptides from gate calculations, but the Old/New peptide evidence table still shows the retained observed records clearly.">
+                <HelpLabel
+                  tooltip={`A proteotypic peptide sequence occurs in only one retained detected protein-sequence group on its database side. Enabling this analysis option removes shared peptides from gate calculations, but the ${databaseLabels.old}/${databaseLabels.new} peptide evidence table still shows the retained observed records clearly.`}
+                >
                   Proteotypic peptides only
                 </HelpLabel>
               </p>
@@ -708,9 +714,9 @@ export function ProteinDashboard({
           <CardContent className="flex flex-col gap-3 pt-5 lg:flex-row lg:items-end">
             <div className="grid flex-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1.5 text-xs font-medium">
-                First database nickname
+                Database A display name
                 <Input
-                  aria-label="Current first database nickname"
+                  aria-label="Current Database A display name"
                   maxLength={32}
                   value={labelDraft.old}
                   onChange={(event) =>
@@ -722,9 +728,9 @@ export function ProteinDashboard({
                 />
               </label>
               <label className="space-y-1.5 text-xs font-medium">
-                Second database nickname
+                Database B display name
                 <Input
-                  aria-label="Current second database nickname"
+                  aria-label="Current Database B display name"
                   maxLength={32}
                   value={labelDraft.new}
                   onChange={(event) =>
@@ -743,13 +749,13 @@ export function ProteinDashboard({
                 onProjectChange({
                   ...project,
                   databaseLabels: {
-                    old: cleanDatabaseLabel(labelDraft.old, "Old"),
-                    new: cleanDatabaseLabel(labelDraft.new, "New"),
+                    old: cleanDatabaseLabel(labelDraft.old, databaseLabels.old),
+                    new: cleanDatabaseLabel(labelDraft.new, databaseLabels.new),
                   },
                 })
               }
             >
-              Save nicknames
+              Save display names
             </Button>
           </CardContent>
         </Card>
@@ -781,8 +787,8 @@ export function ProteinDashboard({
               </p>
             </div>
             <p className="mt-1 text-xs text-foreground/75">
-              {oldNeedsReconciliation.toLocaleString()} Old ·{" "}
-              {newNeedsReconciliation.toLocaleString()} New ·{" "}
+              {oldNeedsReconciliation.toLocaleString()} {databaseLabels.old} ·{" "}
+              {newNeedsReconciliation.toLocaleString()} {databaseLabels.new} ·{" "}
               {affectedPairCount.toLocaleString()} affected comparison pair
               {affectedPairCount === 1 ? "" : "s"}
             </p>
@@ -921,10 +927,10 @@ export function ProteinDashboard({
                         </Badge>
                         <span className="select-text font-mono text-xs font-semibold">
                           {warningRow?.oldProtein?.accessions.join(", ") ??
-                            "No Old"}
+                            `No ${databaseLabels.old}`}
                           {" ↔ "}
                           {warningRow?.newProtein?.accessions.join(", ") ??
-                            "No New"}
+                            `No ${databaseLabels.new}`}
                         </span>
                       </div>
                       <p className="mt-2 text-xs leading-5 text-muted-foreground">
@@ -1119,7 +1125,9 @@ export function ProteinDashboard({
             </ChartContainer>
             <div className="mt-2 space-y-1.5 border-t pt-3 text-center text-[11px] text-muted-foreground">
               <p>
-                <HelpLabel tooltip="A protein group whose representative complete amino-acid sequence has at least one exact counterpart in the other search. Each Old and New group is counted once, even in a many-to-many exact relationship.">
+                <HelpLabel
+                  tooltip={`A protein group whose representative complete amino-acid sequence has at least one exact counterpart in the other search. Each ${databaseLabels.old} and ${databaseLabels.new} group is counted once, even in a many-to-many exact relationship.`}
+                >
                   Exact counterpart
                 </HelpLabel>
                 : {groupPartition.old.exactCounterpart.toLocaleString()}{" "}
@@ -1186,16 +1194,24 @@ export function ProteinDashboard({
               </BarChart>
             </ChartContainer>
             <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-2 border-t pt-3 text-[11px] text-muted-foreground">
-              <HelpLabel tooltip="The number of distinct unmodified peptide sequences identified in the Old database search across all retained proteins. Repeated assignment of the same sequence to multiple proteins does not increase this count.">
+              <HelpLabel
+                tooltip={`The number of distinct unmodified peptide sequences identified in the ${databaseLabels.old} search across all retained proteins. Repeated assignment of the same sequence to multiple proteins does not increase this count.`}
+              >
                 {databaseLabels.old} total
               </HelpLabel>
-              <HelpLabel tooltip="The number of distinct unmodified peptide sequences identified in the New database search across all retained proteins. This reflects observed MS evidence rather than every theoretical peptide in the FASTA database.">
+              <HelpLabel
+                tooltip={`The number of distinct unmodified peptide sequences identified in the ${databaseLabels.new} search across all retained proteins. This reflects observed MS evidence rather than every theoretical peptide in the FASTA database.`}
+              >
                 {databaseLabels.new} total
               </HelpLabel>
-              <HelpLabel tooltip="Distinct peptide sequences detected in the Old search but nowhere in the New search. This is peptide-level uniqueness and does not by itself establish that the parent protein is unique.">
+              <HelpLabel
+                tooltip={`Distinct peptide sequences detected in the ${databaseLabels.old} search but nowhere in the ${databaseLabels.new} search. This is peptide-level uniqueness and does not by itself establish that the parent protein is unique.`}
+              >
                 {databaseLabels.old} unique
               </HelpLabel>
-              <HelpLabel tooltip="Distinct peptide sequences detected in the New search but nowhere in the Old search. Database assignment and protein grouping can change even when related protein evidence exists on the Old side.">
+              <HelpLabel
+                tooltip={`Distinct peptide sequences detected in the ${databaseLabels.new} search but nowhere in the ${databaseLabels.old} search. Database assignment and protein grouping can change even when related protein evidence exists on the other side.`}
+              >
                 {databaseLabels.new} unique
               </HelpLabel>
             </div>
@@ -1243,6 +1259,7 @@ export function ProteinDashboard({
           <SettingsPanel
             settings={project.settings}
             onChange={updateSettings}
+            databaseLabels={databaseLabels}
           />
         )}
       </div>

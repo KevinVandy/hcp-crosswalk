@@ -266,7 +266,8 @@ export function SequenceAlignment({
   if (!sides.oldProtein || !sides.newProtein) {
     return (
       <p className="text-sm text-muted-foreground">
-        A complete Old/New sequence pair is not available for this comparison.
+        A complete {databaseLabels.old}/{databaseLabels.new} sequence pair is
+        not available for this comparison.
       </p>
     );
   }
@@ -278,14 +279,14 @@ export function SequenceAlignment({
   const lastRun = alignment.runs.at(-1);
   const terminalSummary = [
     firstRun?.type === "only-new"
-      ? `+${firstRun.columns.length} aa New N-terminal extension`
+      ? `+${firstRun.columns.length} aa ${databaseLabels.new} N-terminal extension`
       : firstRun?.type === "only-old"
-        ? `${firstRun.columns.length} aa present only at the Old N-terminus`
+        ? `${firstRun.columns.length} aa present only at the ${databaseLabels.old} N-terminus`
         : undefined,
     lastRun !== firstRun && lastRun?.type === "only-new"
-      ? `+${lastRun.columns.length} aa New C-terminal extension`
+      ? `+${lastRun.columns.length} aa ${databaseLabels.new} C-terminal extension`
       : lastRun !== firstRun && lastRun?.type === "only-old"
-        ? `${lastRun.columns.length} aa present only at the Old C-terminus`
+        ? `${lastRun.columns.length} aa present only at the ${databaseLabels.old} C-terminus`
         : undefined,
   ].filter(Boolean);
   const residuesPerLine = Math.max(
@@ -670,19 +671,21 @@ export function SequenceAlignment({
             className="border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300"
             variant="outline"
           >
-            {alignment.counts["only-old"]} only in Old
+            {alignment.counts["only-old"]} only in {databaseLabels.old}
           </Badge>
           <Badge
             className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300"
             variant="outline"
           >
-            {alignment.counts["only-new"]} only in New
+            {alignment.counts["only-new"]} only in {databaseLabels.new}
           </Badge>
         </div>
         {(displayMetrics?.hsps.length ?? 0) > 0 && (
           <div className="mt-4 space-y-2 rounded-lg border bg-background/70 p-3">
             <div className="flex items-center justify-between gap-3 text-[10px] text-muted-foreground">
-              <HelpLabel tooltip="Each bar is one BLAST high-scoring segment pair positioned on the complete Old or New protein. Solid bars belong to the non-overlapping chain used for aggregate identity and coverage; outlined bars remain available for audit but are not double-counted.">
+              <HelpLabel
+                tooltip={`Each bar is one BLAST high-scoring segment pair positioned on the complete ${databaseLabels.old} or ${databaseLabels.new} protein. Solid bars belong to the non-overlapping chain used for aggregate identity and coverage; outlined bars remain available for audit but are not double-counted.`}
+              >
                 <span className="font-medium text-foreground">
                   BLAST HSP overview
                 </span>
@@ -699,8 +702,8 @@ export function SequenceAlignment({
                 side === "old" ? sides.oldProtein : sides.newProtein;
               return (
                 <div key={side} className="flex items-center gap-2">
-                  <span className="w-8 text-[9px] text-muted-foreground capitalize">
-                    {side}
+                  <span className="w-24 truncate text-[9px] text-muted-foreground">
+                    {databaseLabels[side]}
                   </span>
                   <div className="relative h-3 flex-1 rounded bg-muted">
                     {displayMetrics?.hsps.map((hsp) => {
@@ -751,11 +754,11 @@ export function SequenceAlignment({
               </span>
               <span>
                 <i className="mr-1.5 inline-block size-2 rounded-sm bg-violet-500/60" />
-                Only in Old
+                Only in {databaseLabels.old}
               </span>
               <span>
                 <i className="mr-1.5 inline-block size-2 rounded-sm bg-sky-500/60" />
-                Only in New
+                Only in {databaseLabels.new}
               </span>
               <span className="text-[#C62828] dark:text-[#EF5350]">
                 ━ {databaseLabels.old} detected peptide
@@ -969,22 +972,22 @@ export function SequenceAlignment({
                     {run.type === "substitution"
                       ? "Substitution"
                       : run.type === "only-old"
-                        ? "Only in Old"
-                        : "Only in New"}{" "}
+                        ? `Only in ${databaseLabels.old}`
+                        : `Only in ${databaseLabels.new}`}{" "}
                     · aligned positions {run.start + 1}–{run.end + 1}
                   </p>
                   {oldSequence && (
                     <div className="flex gap-2">
-                      <span className="w-10 shrink-0 text-muted-foreground">
-                        Old
+                      <span className="w-32 shrink-0 truncate text-muted-foreground">
+                        {databaseLabels.old}
                       </span>
                       <span className="break-all">{oldSequence}</span>
                     </div>
                   )}
                   {newSequence && (
                     <div className="mt-1 flex gap-2">
-                      <span className="w-10 shrink-0 text-muted-foreground">
-                        New
+                      <span className="w-32 shrink-0 truncate text-muted-foreground">
+                        {databaseLabels.new}
                       </span>
                       <span className="break-all">{newSequence}</span>
                     </div>
@@ -994,7 +997,8 @@ export function SequenceAlignment({
             })
           ) : (
             <p className="text-sm text-muted-foreground">
-              The Old and New protein sequences are identical.
+              The {databaseLabels.old} and {databaseLabels.new} protein
+              sequences are identical.
             </p>
           )}
           <p className="pt-2 text-[11px] text-muted-foreground">

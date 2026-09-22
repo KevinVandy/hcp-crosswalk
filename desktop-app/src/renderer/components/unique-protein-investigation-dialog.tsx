@@ -156,7 +156,7 @@ export function UniqueProteinInvestigationDialog({
       setResult(generated);
       setSelectedGroupId(generated.groups[0]?.proteinId);
       toast.success(
-        `${generated.uniqueGroupCount.toLocaleString()} New unique protein groups investigated`,
+        `${generated.uniqueGroupCount.toLocaleString()} ${labels.new} unique protein groups investigated`,
       );
     } catch (error) {
       toast.error(
@@ -209,7 +209,9 @@ export function UniqueProteinInvestigationDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="h-[94vh] w-[97vw]! max-w-[1700px]! grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4 pr-12">
-          <DialogTitle>New-unique protein database investigation</DialogTitle>
+          <DialogTitle>
+            {labels.new}-unique protein database investigation
+          </DialogTitle>
           <DialogDescription>
             Batch-search every current {labels.new} unique protein group against
             every sequence in the complete {labels.old} FASTA. This read-only
@@ -225,22 +227,22 @@ export function UniqueProteinInvestigationDialog({
                 <AlertTitle>Select the original project FASTA files</AlertTitle>
                 <AlertDescription>
                   HCP Crosswalk verifies both files against the SHA-256 hashes
-                  saved during normalization. The New FASTA supplies every
-                  member sequence in each unique group; the Old FASTA supplies
-                  detected and undetected search targets.
+                  saved during normalization. The {labels.new} FASTA supplies
+                  every member sequence in each unique group; the {labels.old}{" "}
+                  FASTA supplies detected and undetected search targets.
                 </AlertDescription>
               </Alert>
               <div className="grid gap-4 md:grid-cols-2">
                 <FileChoice
                   label={`${labels.new} FASTA — query source`}
-                  description="Choose the clean New FASTA used to create this project."
+                  description={`Choose the clean ${labels.new} FASTA used to create this project.`}
                   file={sourceFile}
                   disabled={running}
                   onChoose={() => void choose("source")}
                 />
                 <FileChoice
                   label={`${labels.old} FASTA — complete target database`}
-                  description="Choose the clean Old FASTA used to create this project."
+                  description={`Choose the clean ${labels.old} FASTA used to create this project.`}
                   file={targetFile}
                   disabled={running}
                   onChoose={() => void choose("target")}
@@ -282,9 +284,10 @@ export function UniqueProteinInvestigationDialog({
               <Alert>
                 <Dna />
                 <AlertTitle>
-                  {result.uniqueGroupCount.toLocaleString()} New unique groups
-                  searched against {result.targetEntryCount.toLocaleString()}{" "}
-                  Old FASTA entries
+                  {result.uniqueGroupCount.toLocaleString()} {labels.new} unique
+                  groups searched against{" "}
+                  {result.targetEntryCount.toLocaleString()} {labels.old} FASTA
+                  entries
                 </AlertTitle>
                 <AlertDescription>
                   {result.queriedMemberCount.toLocaleString()} group-member
@@ -299,7 +302,7 @@ export function UniqueProteinInvestigationDialog({
                     aria-label="Search unique-protein investigation results"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search New group or best Old match"
+                    placeholder={`Search ${labels.new} group or best ${labels.old} match`}
                     className="pl-8"
                   />
                 </div>
@@ -316,18 +319,24 @@ export function UniqueProteinInvestigationDialog({
                   <TableHeader className="sticky top-0 z-10 bg-popover">
                     <TableRow>
                       <TableHead className="w-14">#</TableHead>
-                      <TableHead className="w-44">New representative</TableHead>
+                      <TableHead className="w-44">
+                        {labels.new} representative
+                      </TableHead>
                       <TableHead className="w-24 text-right">Members</TableHead>
-                      <TableHead className="w-48">Best Old accession</TableHead>
-                      <TableHead className="w-56">Old-search status</TableHead>
+                      <TableHead className="w-48">
+                        Best {labels.old} accession
+                      </TableHead>
+                      <TableHead className="w-56">
+                        {labels.old} search status
+                      </TableHead>
                       <TableHead className="w-24 text-right">
                         Identity
                       </TableHead>
                       <TableHead className="w-28 text-right">
-                        New coverage
+                        {labels.new} coverage
                       </TableHead>
                       <TableHead className="w-28 text-right">
-                        Old coverage
+                        {labels.old} coverage
                       </TableHead>
                       <TableHead className="w-40 whitespace-normal text-right leading-tight">
                         Peptides conserved
@@ -378,7 +387,7 @@ export function UniqueProteinInvestigationDialog({
                           </TableCell>
                           <TableCell className="whitespace-normal text-xs">
                             {hit?.interpretation ??
-                              "No Old-database match returned at E ≤ 10."}
+                              `No ${labels.old} match returned at E ≤ 10.`}
                           </TableCell>
                           <TableCell>
                             <Button
@@ -445,7 +454,7 @@ function GroupMatches({
         {group.missingSourceAccessions.length > 0 && (
           <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
             {group.missingSourceAccessions.length.toLocaleString()} grouped
-            accession(s) were not found in the selected New FASTA.
+            accession(s) were not found in the selected {labels.new} FASTA.
           </p>
         )}
       </div>
@@ -453,13 +462,17 @@ function GroupMatches({
         <table className="w-[1440px] table-fixed caption-bottom text-sm">
           <TableHeader className="sticky top-0 z-10 bg-popover">
             <TableRow>
-              <TableHead className="w-40">New member</TableHead>
-              <TableHead className="w-40">Old match</TableHead>
-              <TableHead className="w-72">Old protein name</TableHead>
-              <TableHead className="w-52">Old-search status</TableHead>
+              <TableHead className="w-40">{labels.new} member</TableHead>
+              <TableHead className="w-40">{labels.old} match</TableHead>
+              <TableHead className="w-72">{labels.old} protein name</TableHead>
+              <TableHead className="w-52">{labels.old} search status</TableHead>
               <TableHead className="w-24 text-right">Identity</TableHead>
-              <TableHead className="w-28 text-right">New coverage</TableHead>
-              <TableHead className="w-28 text-right">Old coverage</TableHead>
+              <TableHead className="w-28 text-right">
+                {labels.new} coverage
+              </TableHead>
+              <TableHead className="w-28 text-right">
+                {labels.old} coverage
+              </TableHead>
               <TableHead className="w-36 whitespace-normal text-right leading-tight">
                 Conserved peptides
               </TableHead>
@@ -522,7 +535,7 @@ function GroupMatches({
                         {member.accession}
                       </TableCell>
                       <TableCell colSpan={8} className="text-muted-foreground">
-                        No Old-database match returned at E ≤ 10.
+                        No {labels.old} match returned at E ≤ 10.
                       </TableCell>
                     </TableRow>,
                   ],

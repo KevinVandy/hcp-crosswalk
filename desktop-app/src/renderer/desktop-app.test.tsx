@@ -165,10 +165,10 @@ it("reviews ProteinPilot normalization before enabling comparison", async () => 
     screen.getByRole("button", { name: "ProteinPilot Peptide Summary" }),
   );
   for (const label of [
-    "Old database search",
-    "New database search",
-    "old clean CHO FASTA",
-    "new clean CHO FASTA",
+    "Database A search results",
+    "Database B search results",
+    "old clean FASTA",
+    "new clean FASTA",
   ]) {
     fireEvent.click(screen.getByText(label).closest("button")!);
     await waitFor(() => expect(api.selectInputFile).toHaveBeenCalled());

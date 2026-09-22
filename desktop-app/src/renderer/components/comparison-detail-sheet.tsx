@@ -392,7 +392,7 @@ export function ComparisonDetailSheet({
                               proteinId: sides.oldProtein!.id,
                               reason: "incorrect-identification",
                               note: "",
-                              label: `Old protein group ${sides.oldProtein!.accessions.join(", ")}`,
+                              label: `${databaseLabels.old} protein group ${sides.oldProtein!.accessions.join(", ")}`,
                             })
                         : undefined
                     }
@@ -410,7 +410,7 @@ export function ComparisonDetailSheet({
                               proteinId: sides.newProtein!.id,
                               reason: "incorrect-identification",
                               note: "",
-                              label: `New protein group ${sides.newProtein!.accessions.join(", ")}`,
+                              label: `${databaseLabels.new} protein group ${sides.newProtein!.accessions.join(", ")}`,
                             })
                         : undefined
                     }
@@ -491,31 +491,28 @@ export function ComparisonDetailSheet({
                           "The percentage of aligned amino-acid positions that are identical between the Old and New sequences. Identity describes agreement inside the alignment; the two coverage values show how much of each full protein was included.",
                       },
                       {
-                        label: "Old coverage",
+                        label: `${databaseLabels.old} coverage`,
                         value:
                           sides.oldCoverage == null
                             ? "—"
                             : `${formatNumber(sides.oldCoverage, 1)}%`,
                         detail: "Old sequence represented",
-                        tooltip:
-                          "The percentage of the complete Old protein covered by the selected non-overlapping BLAST HSP chain. Alternate HSPs remain auditable but are not double-counted in this value.",
+                        tooltip: `The percentage of the complete ${databaseLabels.old} protein covered by the selected non-overlapping BLAST HSP chain. Alternate HSPs remain auditable but are not double-counted in this value.`,
                       },
                       {
-                        label: "New coverage",
+                        label: `${databaseLabels.new} coverage`,
                         value:
                           sides.newCoverage == null
                             ? "—"
                             : `${formatNumber(sides.newCoverage, 1)}%`,
                         detail: "New sequence represented",
-                        tooltip:
-                          "The percentage of the complete New protein included in the stored pairwise alignment. A large difference between Old and New coverage can indicate an extension, truncation, or fragment relationship.",
+                        tooltip: `The percentage of the complete ${databaseLabels.new} protein included in the stored pairwise alignment. A large difference between ${databaseLabels.old} and ${databaseLabels.new} coverage can indicate an extension, truncation, or fragment relationship.`,
                       },
                       {
                         label: "Shared detected peptides",
                         value: formatNumber(sharedPeptides),
                         detail: `${sides.oldProtein?.peptideCount ?? 0} Old · ${sides.newProtein?.peptideCount ?? 0} New`,
-                        tooltip:
-                          "The number of unmodified peptide sequences with observed evidence in both the Old and New searches. This experimental intersection is the primary peptide relationship signal in version 2 and is distinct from in-silico sequence mapping.",
+                        tooltip: `The number of unmodified peptide sequences with observed evidence in both the ${databaseLabels.old} and ${databaseLabels.new} searches. This experimental intersection is the primary peptide relationship signal in version 2 and is distinct from in-silico sequence mapping.`,
                       },
                     ].map((metric) => (
                       <div
@@ -595,12 +592,12 @@ export function ComparisonDetailSheet({
                           [
                             {
                               key: "old",
-                              label: "Pairs involving this Old protein",
+                              label: `Pairs involving this ${databaseLabels.old} protein`,
                               rows: candidateRows.old,
                             },
                             {
                               key: "new",
-                              label: "Pairs involving this New protein",
+                              label: `Pairs involving this ${databaseLabels.new} protein`,
                               rows: candidateRows.new,
                             },
                           ] as const

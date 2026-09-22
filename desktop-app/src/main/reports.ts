@@ -4,6 +4,7 @@ import {
   isAlignmentResultCurrent,
 } from "../shared/alignment-rescue";
 import { buildRefinedAlignment } from "../shared/refined-alignment";
+import { projectDatabaseLabels } from "../shared/database-labels";
 
 import { normalizeReviewStatus, reviewStatusLabels } from "../shared/domain";
 import type {
@@ -199,12 +200,13 @@ function joinOrNull(values: Array<string | number>) {
 }
 
 function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
+  const labels = projectDatabaseLabels(project);
   const sheet = workbook.addWorksheet("Report Guide");
   sheet.addRows([
     ["HCP Crosswalk analysis report", "Value"],
     ["Report snapshot", project.createdAt],
-    ["Old search file", project.oldDatabase.summary.fileName],
-    ["New search file", project.newDatabase.summary.fileName],
+    [`${labels.old} search file`, project.oldDatabase.summary.fileName],
+    [`${labels.new} search file`, project.newDatabase.summary.fileName],
     [
       "Reconciliation status",
       (project.reconciliation?.counts.old["needs-reconciliation"] ?? 0) +
@@ -241,19 +243,19 @@ function addSummary(workbook: ExcelJS.Workbook, project: ComparisonProject) {
       : []),
     [
       "Old Search Proteins",
-      "Search-engine protein groups and LC-MS measurements retained from the Old search.",
+      `Search-engine protein groups and LC-MS measurements retained from the ${labels.old} search (Database A).`,
     ],
     [
       "New Search Proteins",
-      "Search-engine protein groups and LC-MS measurements retained from the New search.",
+      `Search-engine protein groups and LC-MS measurements retained from the ${labels.new} search (Database B).`,
     ],
     [
       "Old Search Peptides",
-      "Detected Old-search peptide evidence by protein group.",
+      `Detected ${labels.old} peptide evidence by protein group.`,
     ],
     [
       "New Search Peptides",
-      "Detected New-search peptide evidence by protein group.",
+      `Detected ${labels.new} peptide evidence by protein group.`,
     ],
     [
       "Reconciled Summary",
@@ -344,11 +346,12 @@ function addOriginalSearchSummary(
   workbook: ExcelJS.Workbook,
   project: ComparisonProject,
 ) {
+  const labels = projectDatabaseLabels(project);
   const sheet = workbook.addWorksheet("Original Search Summary");
   configureSheet(sheet, [
     { header: "Metric", key: "metric", width: 42 },
-    { header: "Old search", key: "old", width: 20 },
-    { header: "New search", key: "new", width: 20 },
+    { header: labels.old, key: "old", width: 24 },
+    { header: labels.new, key: "new", width: 24 },
     { header: "Definition", key: "definition", width: 90 },
   ]);
   const old = project.oldDatabase;
@@ -420,11 +423,12 @@ function addNormalizationSheets(
 ) {
   const normalization = project.normalization;
   if (!normalization) return;
+  const labels = projectDatabaseLabels(project);
   const summary = workbook.addWorksheet("Normalization Summary");
   configureSheet(summary, [
     { header: "Metric", key: "metric", width: 42 },
-    { header: "Old search", key: "old", width: 24 },
-    { header: "New search", key: "new", width: 24 },
+    { header: labels.old, key: "old", width: 24 },
+    { header: labels.new, key: "new", width: 24 },
     { header: "Definition", key: "definition", width: 90 },
   ]);
   const rows: Array<[string, string | number, string | number, string]> = [
@@ -654,11 +658,12 @@ function addReconciledSummary(
   workbook: ExcelJS.Workbook,
   project: ComparisonProject,
 ) {
+  const labels = projectDatabaseLabels(project);
   const sheet = workbook.addWorksheet("Reconciled Summary");
   configureSheet(sheet, [
     { header: "Metric", key: "metric", width: 42 },
-    { header: "Old search", key: "old", width: 20 },
-    { header: "New search", key: "new", width: 20 },
+    { header: labels.old, key: "old", width: 24 },
+    { header: labels.new, key: "new", width: 24 },
     { header: "Combined / mappings", key: "combined", width: 24 },
     { header: "Definition", key: "definition", width: 90 },
   ]);
@@ -771,22 +776,23 @@ function addEquivalenceMappings(
   workbook: ExcelJS.Workbook,
   project: ComparisonProject,
 ) {
+  const labels = projectDatabaseLabels(project);
   const sheet = workbook.addWorksheet("Equivalence Mappings");
   configureSheet(sheet, [
     { header: "Comparison ID", key: "id", width: 42 },
-    { header: "Old protein group ID", key: "oldId", width: 38 },
-    { header: "Old accessions", key: "oldAccessions", width: 34 },
-    { header: "Old description", key: "oldDescription", width: 55 },
-    { header: "New protein group ID", key: "newId", width: 38 },
-    { header: "New accessions", key: "newAccessions", width: 34 },
-    { header: "New description", key: "newDescription", width: 55 },
+    { header: `${labels.old} protein group ID`, key: "oldId", width: 38 },
+    { header: `${labels.old} accessions`, key: "oldAccessions", width: 34 },
+    { header: `${labels.old} description`, key: "oldDescription", width: 55 },
+    { header: `${labels.new} protein group ID`, key: "newId", width: 38 },
+    { header: `${labels.new} accessions`, key: "newAccessions", width: 34 },
+    { header: `${labels.new} description`, key: "newDescription", width: 55 },
     { header: "Mapping status", key: "status", width: 22 },
     { header: "Decision origin", key: "origin", width: 28 },
     { header: "Exact full sequence", key: "exact", width: 20 },
     { header: "Shared detected peptides", key: "shared", width: 24 },
     { header: "Identity %", key: "identity", width: 14 },
-    { header: "Old coverage %", key: "oldCoverage", width: 18 },
-    { header: "New coverage %", key: "newCoverage", width: 18 },
+    { header: `${labels.old} coverage %`, key: "oldCoverage", width: 20 },
+    { header: `${labels.new} coverage %`, key: "newCoverage", width: 20 },
     { header: "Analyst note", key: "note", width: 65 },
   ]);
   for (const row of activeComparisonRows(project).filter(
@@ -939,6 +945,7 @@ function addProteinCrosswalk(
   project: ComparisonProject,
   sheetName = "Candidate Pair Details",
 ) {
+  const labels = projectDatabaseLabels(project);
   const sheet = workbook.addWorksheet(sheetName);
   const columns: Partial<ExcelJS.Column>[] = [
     { header: "Comparison ID", key: "id", width: 42 },
@@ -946,29 +953,45 @@ function addProteinCrosswalk(
     { header: "Inactive reason", key: "inactiveReason", width: 28 },
     { header: "Assessment", key: "assessment", width: 22 },
     { header: "Candidate basis", key: "basis", width: 42 },
-    { header: "Old accessions", key: "oldAccessions", width: 28 },
-    { header: "New accessions", key: "newAccessions", width: 28 },
-    { header: "Old description", key: "oldDescription", width: 55 },
-    { header: "New description", key: "newDescription", width: 55 },
-    { header: "Old length", key: "oldLength", width: 14 },
-    { header: "New length", key: "newLength", width: 14 },
+    { header: `${labels.old} accessions`, key: "oldAccessions", width: 30 },
+    { header: `${labels.new} accessions`, key: "newAccessions", width: 30 },
+    { header: `${labels.old} description`, key: "oldDescription", width: 55 },
+    { header: `${labels.new} description`, key: "newDescription", width: 55 },
+    { header: `${labels.old} length`, key: "oldLength", width: 16 },
+    { header: `${labels.new} length`, key: "newLength", width: 16 },
     { header: "Identity %", key: "identity", width: 14 },
     { header: "Positive similarity %", key: "positive", width: 20 },
-    { header: "Old coverage %", key: "oldCoverage", width: 18 },
-    { header: "New coverage %", key: "newCoverage", width: 18 },
+    { header: `${labels.old} coverage %`, key: "oldCoverage", width: 20 },
+    { header: `${labels.new} coverage %`, key: "newCoverage", width: 20 },
     { header: "Selected HSPs", key: "selectedHsps", width: 16 },
     { header: "All HSPs", key: "allHsps", width: 12 },
     { header: "Bit score sum", key: "bitScore", width: 16 },
     { header: "E-value", key: "eValue", width: 16 },
-    { header: "Old detected peptides", key: "oldDetected", width: 22 },
-    { header: "New detected peptides", key: "newDetected", width: 22 },
+    {
+      header: `${labels.old} detected peptides`,
+      key: "oldDetected",
+      width: 24,
+    },
+    {
+      header: `${labels.new} detected peptides`,
+      key: "newDetected",
+      width: 24,
+    },
     { header: "Shared detected peptides", key: "shared", width: 24 },
     { header: "Shared containment %", key: "containment", width: 22 },
     { header: "Shared sequences", key: "sharedSequences", width: 65 },
-    { header: "Old mappable", key: "oldMappable", width: 16 },
-    { header: "Old mappable %", key: "oldMappablePercent", width: 18 },
-    { header: "New mappable", key: "newMappable", width: 16 },
-    { header: "New mappable %", key: "newMappablePercent", width: 18 },
+    { header: `${labels.old} mappable`, key: "oldMappable", width: 18 },
+    {
+      header: `${labels.old} mappable %`,
+      key: "oldMappablePercent",
+      width: 20,
+    },
+    { header: `${labels.new} mappable`, key: "newMappable", width: 18 },
+    {
+      header: `${labels.new} mappable %`,
+      key: "newMappablePercent",
+      width: 20,
+    },
     { header: "Sequence gate", key: "sequencePass", width: 16 },
     { header: "Shared-peptide gate", key: "sharedPass", width: 20 },
     { header: "Mapping gate", key: "mappingPass", width: 16 },
@@ -987,8 +1010,8 @@ function addProteinCrosswalk(
     { header: "Analyst confirmed", key: "confirmed", width: 18 },
     { header: "Decision origin", key: "decisionOrigin", width: 28 },
     { header: "Reconfirmation required", key: "reconfirmation", width: 24 },
-    { header: "Old sequence", key: "oldSequence", width: 70 },
-    { header: "New sequence", key: "newSequence", width: 70 },
+    { header: `${labels.old} sequence`, key: "oldSequence", width: 70 },
+    { header: `${labels.new} sequence`, key: "newSequence", width: 70 },
   ];
   configureSheet(sheet, columns);
   for (const row of project.rows) {

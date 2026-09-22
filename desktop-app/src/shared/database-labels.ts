@@ -1,6 +1,10 @@
 import type { ComparisonProject } from "./domain";
 
 export const defaultDatabaseLabels = { old: "Old", new: "New" } as const;
+export const newComparisonDatabaseLabels = {
+  old: "Database A",
+  new: "Database B",
+} as const;
 
 export function cleanDatabaseLabel(value: string, fallback: string) {
   const cleaned = value.replace(/\s+/g, " ").trim().slice(0, 32);
@@ -17,18 +21,33 @@ export function suggestDatabaseLabel(fileName: string, fallback: string) {
     )
     .replace(/\s+/g, " ")
     .trim();
-  const source = readable.match(/\b(uniprot|ncbi|mascot)\b/i)?.[1];
+  const source = readable.match(/\b(uniprot|ncbi|refseq|ensembl)\b/i)?.[1];
   const generation = readable.match(/\b(old|new|updated|legacy)\b/i)?.[1];
   const proteome = readable.match(/\bUP\d+\b/i)?.[0];
-  if (source && (generation || proteome)) {
+  const species = readable.match(
+    /\b(cho|cricetulus griseus|mouse|mus musculus|rat|rattus norvegicus|human|homo sapiens)\b/i,
+  )?.[1];
+  const release = readable.match(/\b20\d{2}(?:[ ._-]\d{1,2})?\b/)?.[0];
+  if (source) {
     const sourceLabel =
       source.toLowerCase() === "uniprot"
         ? "UniProt"
         : source.toLowerCase() === "ncbi"
           ? "NCBI"
-          : source;
+          : source.toLowerCase() === "refseq"
+            ? "RefSeq"
+            : source[0].toUpperCase() + source.slice(1).toLowerCase();
+    const speciesLabel = species
+      ? /^(cho|cricetulus griseus)$/i.test(species)
+        ? "CHO"
+        : /^(mouse|mus musculus)$/i.test(species)
+          ? "Mouse"
+          : /^(rat|rattus norvegicus)$/i.test(species)
+            ? "Rat"
+            : "Human"
+      : undefined;
     return cleanDatabaseLabel(
-      [sourceLabel, generation, proteome]
+      [sourceLabel, generation, speciesLabel, proteome, release]
         .filter(Boolean)
         .map((part) =>
           /^(old|new|updated|legacy)$/i.test(part!)
@@ -40,6 +59,10 @@ export function suggestDatabaseLabel(fileName: string, fallback: string) {
     );
   }
   return cleanDatabaseLabel(readable, fallback);
+}
+
+export function databaseRoleLabel(side: "old" | "new") {
+  return side === "old" ? "Database A" : "Database B";
 }
 
 export function projectDatabaseLabels(

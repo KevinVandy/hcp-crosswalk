@@ -24,6 +24,8 @@ Version 0.7.9 adds a read-only batch investigation for current New-search unique
 
 Version 0.7.10 widens the peptide-conservation columns in both New-unique investigation result tables and lets their headings wrap cleanly so adjacent headings do not overlap. This is a presentation-only update.
 
+Version 0.7.11 generalizes database nomenclature. New projects use neutral Database A/Database B roles, suggest editable names from selected filenames, and propagate the chosen names through the main UI, unique-protein investigation, alignments, and major Excel report headers. Internal old/new keys and stable worksheet names remain unchanged for backward compatibility, and existing projects can be renamed without recalculation.
+
 ## Development
 
 ```bash

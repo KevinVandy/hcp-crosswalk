@@ -76,8 +76,8 @@ it("loads and searches two FASTA files in standalone mode", async () => {
   });
 
   render(<FastaExplorer />);
-  fireEvent.click(screen.getByRole("button", { name: /Old FASTA/ }));
-  fireEvent.click(screen.getByRole("button", { name: /New FASTA/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Database A FASTA/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Database B FASTA/ }));
   await waitFor(() => expect(api.selectInputFile).toHaveBeenCalledTimes(2));
   fireEvent.click(screen.getByRole("button", { name: "Load FASTA files" }));
   await screen.findByText("Standalone theoretical comparison");

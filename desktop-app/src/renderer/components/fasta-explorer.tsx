@@ -53,6 +53,7 @@ import type {
 } from "@shared/ipc";
 import {
   cleanDatabaseLabel,
+  newComparisonDatabaseLabels,
   suggestDatabaseLabel,
 } from "@shared/database-labels";
 import { buildAlignmentFromStrings } from "@/lib/comparison-view";
@@ -750,8 +751,12 @@ export function FastaExplorer({
   const [loading, setLoading] = useState(false);
   const [alignment, setAlignment] = useState<FastaExplorerAlignment>();
   const [labels, setLabels] = useState(
-    initialLabels ?? { old: "Old", new: "New" },
+    initialLabels ?? { ...newComparisonDatabaseLabels },
   );
+  const [labelEdited, setLabelEdited] = useState({
+    old: Boolean(initialLabels),
+    new: Boolean(initialLabels),
+  });
   const [status, setStatus] = useState(
     "Search both FASTA headers or accessions.",
   );
@@ -768,10 +773,15 @@ export function FastaExplorer({
     if (!file) return;
     if (side === "old") setOldFile(file);
     else setNewFile(file);
-    setLabels((current) => ({
-      ...current,
-      [side]: suggestDatabaseLabel(file.name, side === "old" ? "Old" : "New"),
-    }));
+    if (!labelEdited[side]) {
+      setLabels((current) => ({
+        ...current,
+        [side]: suggestDatabaseLabel(
+          file.name,
+          side === "old" ? "Database A" : "Database B",
+        ),
+      }));
+    }
   };
 
   const load = async () => {
@@ -784,8 +794,8 @@ export function FastaExplorer({
         newFile.path,
         comparisonId,
         {
-          old: cleanDatabaseLabel(labels.old, "Old"),
-          new: cleanDatabaseLabel(labels.new, "New"),
+          old: cleanDatabaseLabel(labels.old, "Database A"),
+          new: cleanDatabaseLabel(labels.new, "Database B"),
         },
       );
       setSession(loaded);
@@ -989,25 +999,27 @@ export function FastaExplorer({
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <label className="space-y-1.5 text-xs font-medium">
-          First database nickname
+          Database A display name
           <Input
-            aria-label="First database nickname"
+            aria-label="FASTA Explorer Database A display name"
             value={labels.old}
             maxLength={32}
-            onChange={(event) =>
-              setLabels((current) => ({ ...current, old: event.target.value }))
-            }
+            onChange={(event) => {
+              setLabelEdited((current) => ({ ...current, old: true }));
+              setLabels((current) => ({ ...current, old: event.target.value }));
+            }}
           />
         </label>
         <label className="space-y-1.5 text-xs font-medium">
-          Second database nickname
+          Database B display name
           <Input
-            aria-label="Second database nickname"
+            aria-label="FASTA Explorer Database B display name"
             value={labels.new}
             maxLength={32}
-            onChange={(event) =>
-              setLabels((current) => ({ ...current, new: event.target.value }))
-            }
+            onChange={(event) => {
+              setLabelEdited((current) => ({ ...current, new: true }));
+              setLabels((current) => ({ ...current, new: event.target.value }));
+            }}
           />
         </label>
       </div>

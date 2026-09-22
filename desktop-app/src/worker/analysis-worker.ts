@@ -37,6 +37,10 @@ function fileName(path: string) {
 
 parentPort.on("message", async (request: WorkerRequest) => {
   try {
+    const databaseLabels = request.databaseLabels ?? {
+      old: "Database A",
+      new: "Database B",
+    };
     if (request.mode === "preview") {
       const sourceLabel =
         request.inputFormat === "skyline-csv" ? "Skyline CSV" : "ProteinPilot";
@@ -60,7 +64,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request,
         "normalizing",
         45,
-        `Profiling the Old ${sourceLabel} search`,
+        `Profiling the ${databaseLabels.old} ${sourceLabel} search`,
       );
       const old = previewSide({
         side: "old",
@@ -74,7 +78,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request,
         "normalizing",
         75,
-        `Profiling the New ${sourceLabel} search`,
+        `Profiling the ${databaseLabels.new} ${sourceLabel} search`,
       );
       const next = previewSide({
         side: "new",
@@ -114,7 +118,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
         !request.normalizationSettings
       ) {
         throw new Error(
-          "Normalized import requires Old and New clean FASTA files and normalization settings.",
+          "Normalized import requires clean FASTA files for Database A and Database B plus normalization settings.",
         );
       }
       const isSkylineCsv = request.inputFormat === "skyline-csv";
@@ -135,7 +139,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request,
         "parsing-old",
         12,
-        `Normalizing the Old ${sourceLabel} search`,
+        `Normalizing the ${databaseLabels.old} ${sourceLabel} search`,
       );
       const old = parseSide({
         side: "old",
@@ -151,7 +155,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
         request,
         "parsing-new",
         34,
-        `Normalizing the New ${sourceLabel} search`,
+        `Normalizing the ${databaseLabels.new} ${sourceLabel} search`,
       );
       const next = parseSide({
         side: "new",
@@ -218,7 +222,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
       request,
       "parsing-old",
       12,
-      "Parsing and grouping the Old database",
+      `Parsing and grouping ${databaseLabels.old}`,
     );
     const oldDatabase = await parseProteinWorkbook(
       oldBuffer,
@@ -235,7 +239,7 @@ parentPort.on("message", async (request: WorkerRequest) => {
       request,
       "parsing-new",
       34,
-      "Parsing and grouping the New database",
+      `Parsing and grouping ${databaseLabels.new}`,
     );
     const newDatabase = await parseProteinWorkbook(
       newBuffer,
