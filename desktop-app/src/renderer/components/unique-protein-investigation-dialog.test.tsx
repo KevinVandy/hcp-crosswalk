@@ -95,6 +95,7 @@ it("runs a New-to-Old batch investigation and displays undetected Old matches", 
       open
       onOpenChange={vi.fn()}
       comparisonId="comparison-1"
+      sourceSide="new"
       labels={{ old: "Old DB", new: "New DB" }}
     />,
   );
@@ -117,6 +118,7 @@ it("runs a New-to-Old batch investigation and displays undetected Old matches", 
   ).toBeTruthy();
   expect(api.runUniqueProteinInvestigation).toHaveBeenCalledWith(
     "comparison-1",
+    "new",
     "C:\\new.fasta",
     "C:\\old.fasta",
   );

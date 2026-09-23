@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ComparisonProject, ProteinGroup } from "../shared/domain";
 import { sha256 } from "../worker/proteinpilot";
 import {
+  alignUniqueProteinInvestigation,
   closeUniqueProteinInvestigation,
   runUniqueProteinInvestigation,
 } from "./unique-protein-investigation";
@@ -65,9 +66,9 @@ async function fixture() {
   const sourcePath = path.join(directory, "new.fasta");
   const targetPath = path.join(directory, "old.fasta");
   const sourceText =
-    ">sp|NEW1|NEW1_CRIGR New unique protein OS=Cricetulus griseus OX=10029\nMPEPTIDEKAAAAAA\n";
+    ">sp|NEW1|NEW1_CRIGR New unique protein OS=Cricetulus griseus OX=10029\nMPEPTIDEKAAAAAA\n>sp|NEW_UNDETECTED|NEW_UNDETECTED_CRIGR Undetected reverse homolog OS=Cricetulus griseus OX=10029\nMSEQUENCEKTTTTT\n";
   const targetText =
-    ">sp|OLD_UNDETECTED|OLD_UNDETECTED_CRIGR Undetected homolog OS=Cricetulus griseus OX=10029\nMPEPTIDEKAAAAAA\n>sp|OLD_DETECTED|OLD_DETECTED_CRIGR Detected protein OS=Cricetulus griseus OX=10029\nCCCCCCCCCCCCCCC\n";
+    ">sp|OLD_UNDETECTED|OLD_UNDETECTED_CRIGR Undetected homolog OS=Cricetulus griseus OX=10029\nMPEPTIDEKAAAAAA\n>sp|OLD_DETECTED|OLD_DETECTED_CRIGR Detected protein OS=Cricetulus griseus OX=10029\nMSEQUENCEKTTTTT\n";
   await Promise.all([
     writeFile(sourcePath, sourceText, "utf8"),
     writeFile(targetPath, targetText, "utf8"),
@@ -79,8 +80,8 @@ async function fixture() {
     "old",
     "old-group",
     "OLD_DETECTED",
-    "CCCCCCCCCCCCCCC",
-    ["CCCCCC"],
+    "MSEQUENCEKTTTTT",
+    ["SEQUENCE"],
   );
   const project = {
     version: 2,
@@ -95,6 +96,7 @@ async function fixture() {
     },
   } as unknown as ComparisonProject;
   return {
+    sourceSide: "new" as const,
     sourceFastaPath: sourcePath,
     targetFastaPath: targetPath,
     project,
@@ -134,6 +136,48 @@ describe("unique-protein investigation", () => {
         targetStatus: "not-detected",
         mappedDetectedPeptides: 1,
         conservedDetectedPeptides: 1,
+      });
+      closeUniqueProteinInvestigation(result.id);
+    },
+    30_000,
+  );
+
+  it.skipIf(!existsSync(path.join(blastDirectory, "blastp.exe")))(
+    "batch-searches Database A unique proteins against undetected Database B FASTA proteins",
+    async () => {
+      const input = await fixture();
+      const result = await runUniqueProteinInvestigation({
+        ...input,
+        sourceSide: "old",
+        sourceFastaPath: input.targetFastaPath,
+        targetFastaPath: input.sourceFastaPath,
+        blastBinDirectory: blastDirectory,
+      });
+      expect(result.sourceSide).toBe("old");
+      expect(result.targetKind).toBe("project-new");
+      expect(result.uniqueGroupCount).toBe(1);
+      expect(result.groups[0]?.bestHit).toMatchObject({
+        queryAccession: "OLD_DETECTED",
+        targetAccession: "NEW_UNDETECTED",
+        targetStatus: "not-detected",
+        mappedDetectedPeptides: 1,
+        conservedDetectedPeptides: 1,
+      });
+      const alignment = await alignUniqueProteinInvestigation({
+        investigationId: result.id,
+        queryAccession: "OLD_DETECTED",
+        targetAccession: "NEW_UNDETECTED",
+        blastBinDirectory: blastDirectory,
+      });
+      expect(alignment.left).toMatchObject({
+        side: "old",
+        accession: "OLD_DETECTED",
+        detectedPeptides: ["SEQUENCE"],
+      });
+      expect(alignment.right).toMatchObject({
+        side: "new",
+        accession: "NEW_UNDETECTED",
+        detected: false,
       });
       closeUniqueProteinInvestigation(result.id);
     },

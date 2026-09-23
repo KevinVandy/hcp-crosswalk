@@ -4,7 +4,11 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { ComparisonProject, ProteinGroup } from "../shared/domain";
+import type {
+  ComparisonProject,
+  DatabaseSide,
+  ProteinGroup,
+} from "../shared/domain";
 import { projectDatabaseLabels } from "../shared/database-labels";
 import { effectiveDatabases } from "../shared/exclusions";
 import type {
@@ -42,6 +46,8 @@ type SourceMember = {
 
 type InvestigationSession = {
   result: UniqueProteinInvestigationResult;
+  sourceSide: DatabaseSide;
+  targetSide: DatabaseSide;
   source: ParsedFasta;
   target: ParsedFasta;
   sourceMembers: Map<string, SourceMember>;
@@ -208,6 +214,7 @@ function verifyHash(
 
 export async function runUniqueProteinInvestigation(input: {
   project: ComparisonProject;
+  sourceSide: DatabaseSide;
   sourceFastaPath: string;
   targetFastaPath: string;
   blastBinDirectory?: string;
@@ -216,9 +223,13 @@ export async function runUniqueProteinInvestigation(input: {
 }): Promise<UniqueProteinInvestigationResult> {
   const progress = input.onProgress ?? (() => undefined);
   const labels = projectDatabaseLabels(input.project);
+  const sourceSide = input.sourceSide;
+  const targetSide: DatabaseSide = sourceSide === "old" ? "new" : "old";
+  const sourceLabel = labels[sourceSide];
+  const targetLabel = labels[targetSide];
   progress({
     stage: "validating",
-    message: `Reading and validating the ${labels.new} and ${labels.old} FASTA files…`,
+    message: `Reading and validating the ${sourceLabel} and ${targetLabel} FASTA files…`,
   });
   const [sourceBuffer, targetBuffer] = await Promise.all([
     readFile(input.sourceFastaPath),
@@ -228,13 +239,17 @@ export async function runUniqueProteinInvestigation(input: {
   const targetHash = sha256(targetBuffer);
   verifyHash(
     sourceHash,
-    input.project.normalization?.newFastaSha256,
-    labels.new,
+    sourceSide === "old"
+      ? input.project.normalization?.oldFastaSha256
+      : input.project.normalization?.newFastaSha256,
+    sourceLabel,
   );
   verifyHash(
     targetHash,
-    input.project.normalization?.oldFastaSha256,
-    labels.old,
+    targetSide === "old"
+      ? input.project.normalization?.oldFastaSha256
+      : input.project.normalization?.newFastaSha256,
+    targetLabel,
   );
   const source = parseFasta(sourceBuffer);
   const target = parseFasta(targetBuffer);
@@ -243,16 +258,25 @@ export async function runUniqueProteinInvestigation(input: {
   const uniqueIds = new Set(
     initialized
       .reconciliation!.proteins.filter(
-        (protein) => protein.side === "new" && protein.outcome === "unique",
+        (protein) =>
+          protein.side === sourceSide && protein.outcome === "unique",
       )
       .map((protein) => protein.proteinId),
   );
-  const uniqueProteins = effective.newDatabase.proteins.filter((protein) =>
+  const sourceDatabase =
+    sourceSide === "old" ? effective.oldDatabase : effective.newDatabase;
+  const targetDatabase =
+    targetSide === "old" ? effective.oldDatabase : effective.newDatabase;
+  const originalTargetDatabase =
+    targetSide === "old"
+      ? input.project.oldDatabase
+      : input.project.newDatabase;
+  const uniqueProteins = sourceDatabase.proteins.filter((protein) =>
     uniqueIds.has(protein.id),
   );
   if (!uniqueProteins.length)
     throw new Error(
-      `There are no current ${labels.new} unique protein groups.`,
+      `There are no current ${sourceLabel} unique protein groups.`,
     );
 
   const sourceMembers = new Map<string, SourceMember>();
@@ -315,8 +339,8 @@ export async function runUniqueProteinInvestigation(input: {
     }
   }
   const targets = [...target.proteins.values()];
-  const includedTargets = accessionMap(effective.oldDatabase.proteins);
-  const originalTargets = accessionMap(input.project.oldDatabase.proteins);
+  const includedTargets = accessionMap(targetDatabase.proteins);
+  const originalTargets = accessionMap(originalTargetDatabase.proteins);
   const queryById = new Map(queryRecords.map((record) => [record.id, record]));
   const targetById = new Map(
     targets.map((protein, index) => [`t${index}`, protein]),
@@ -326,9 +350,9 @@ export async function runUniqueProteinInvestigation(input: {
     path.join(tmpdir(), "hcp-crosswalk-unique-investigation-"),
   );
   try {
-    const queryPath = path.join(directory, "new-unique.fasta");
-    const targetPath = path.join(directory, "old-complete.fasta");
-    const databasePath = path.join(directory, "old-complete-db");
+    const queryPath = path.join(directory, `${sourceSide}-unique.fasta`);
+    const targetPath = path.join(directory, `${targetSide}-complete.fasta`);
+    const databasePath = path.join(directory, `${targetSide}-complete-db`);
     const outputPath = path.join(directory, "matches.tsv");
     await Promise.all([
       writeFile(
@@ -350,7 +374,7 @@ export async function runUniqueProteinInvestigation(input: {
     ]);
     progress({
       stage: "database",
-      message: `Building one BLAST database from ${targets.length.toLocaleString()} ${labels.old} FASTA entries…`,
+      message: `Building one BLAST database from ${targets.length.toLocaleString()} ${targetLabel} FASTA entries…`,
     });
     await run(
       blastExecutable(input.blastBinDirectory, "makeblastdb"),
@@ -359,7 +383,7 @@ export async function runUniqueProteinInvestigation(input: {
     );
     progress({
       stage: "searching",
-      message: `Searching ${queryRecords.length.toLocaleString()} ${labels.new} protein-group members against the complete ${labels.old} FASTA…`,
+      message: `Searching ${queryRecords.length.toLocaleString()} ${sourceLabel} protein-group members against the complete ${targetLabel} FASTA…`,
     });
     await run(
       blastExecutable(input.blastBinDirectory, "blastp"),
@@ -435,7 +459,7 @@ export async function runUniqueProteinInvestigation(input: {
         querySpecificDetectedPeptides: mapped.length - conserved,
         interpretation: "",
       };
-      hit.interpretation = interpretation(hit, labels.new, labels.old);
+      hit.interpretation = interpretation(hit, sourceLabel, targetLabel);
       entries.push(hit);
       entries.sort((left, right) => right.bitScore - left.bitScore);
       hitsByQuery.set(query.id, entries.slice(0, 5));
@@ -491,10 +515,10 @@ export async function runUniqueProteinInvestigation(input: {
   const id = randomUUID();
   const result: UniqueProteinInvestigationResult = {
     id,
-    sourceSide: "new",
-    targetKind: "project-old",
-    sourceLabel: labels.new,
-    targetLabel: labels.old,
+    sourceSide,
+    targetKind: targetSide === "old" ? "project-old" : "project-new",
+    sourceLabel,
+    targetLabel,
     sourceFastaFileName: path.basename(input.sourceFastaPath),
     targetFastaFileName: path.basename(input.targetFastaPath),
     sourceFastaSha256: sourceHash,
@@ -508,6 +532,8 @@ export async function runUniqueProteinInvestigation(input: {
   };
   sessions.set(id, {
     result,
+    sourceSide,
+    targetSide,
     source,
     target,
     sourceMembers,
@@ -557,11 +583,16 @@ export async function alignUniqueProteinInvestigation(input: {
   return {
     left: fastaEntry(
       sourceMember.fastaProtein,
-      "new",
+      session.sourceSide,
       sourceMember.detectedPeptides,
       true,
     ),
-    right: fastaEntry(target, "old", targetPeptides, Boolean(targetGroup)),
+    right: fastaEntry(
+      target,
+      session.targetSide,
+      targetPeptides,
+      Boolean(targetGroup),
+    ),
     identity: aligned.metrics.identity,
     positiveSimilarity: aligned.metrics.positiveSimilarity,
     leftCoverage: aligned.metrics.oldCoverage,

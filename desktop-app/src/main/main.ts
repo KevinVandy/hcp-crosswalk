@@ -509,6 +509,7 @@ function registerIpc() {
       event,
       input: {
         comparisonId: string;
+        sourceSide: "old" | "new";
         sourceFastaPath: string;
         targetFastaPath: string;
       },
@@ -525,6 +526,7 @@ function registerIpc() {
       try {
         return await runUniqueProteinInvestigation({
           project: loaded,
+          sourceSide: input.sourceSide,
           sourceFastaPath: input.sourceFastaPath,
           targetFastaPath: input.targetFastaPath,
           blastBinDirectory: resolveBlastBinDirectory(),

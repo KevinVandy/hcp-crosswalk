@@ -29,6 +29,7 @@ import type {
   UniqueProteinInvestigationResult,
   WorkbookSelection,
 } from "@shared/ipc";
+import type { DatabaseSide } from "@shared/domain";
 
 function statusLabel(hit: UniqueInvestigationHit) {
   if (hit.targetStatus === "included-detected") return "Detected and included";
@@ -83,13 +84,18 @@ export function UniqueProteinInvestigationDialog({
   open,
   onOpenChange,
   comparisonId,
+  sourceSide,
   labels,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   comparisonId: string;
+  sourceSide: DatabaseSide;
   labels: { old: string; new: string };
 }) {
+  const targetSide: DatabaseSide = sourceSide === "old" ? "new" : "old";
+  const sourceLabel = labels[sourceSide];
+  const targetLabel = labels[targetSide];
   const [sourceFile, setSourceFile] = useState<WorkbookSelection>();
   const [targetFile, setTargetFile] = useState<WorkbookSelection>();
   const [running, setRunning] = useState(false);
@@ -150,13 +156,14 @@ export function UniqueProteinInvestigationDialog({
     try {
       const generated = await window.hcpCrosswalk.runUniqueProteinInvestigation(
         comparisonId,
+        sourceSide,
         sourceFile.path,
         targetFile.path,
       );
       setResult(generated);
       setSelectedGroupId(generated.groups[0]?.proteinId);
       toast.success(
-        `${generated.uniqueGroupCount.toLocaleString()} ${labels.new} unique protein groups investigated`,
+        `${generated.uniqueGroupCount.toLocaleString()} ${sourceLabel} unique protein groups investigated`,
       );
     } catch (error) {
       toast.error(
@@ -210,12 +217,12 @@ export function UniqueProteinInvestigationDialog({
       <DialogContent className="h-[94vh] w-[97vw]! max-w-[1700px]! grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-5 py-4 pr-12">
           <DialogTitle>
-            {labels.new}-unique protein database investigation
+            {sourceLabel}-unique protein database investigation
           </DialogTitle>
           <DialogDescription>
-            Batch-search every current {labels.new} unique protein group against
-            every sequence in the complete {labels.old} FASTA. This read-only
-            investigation never changes reconciliation.
+            Batch-search every current {sourceLabel} unique protein group
+            against every sequence in the complete {targetLabel} FASTA. This
+            read-only investigation never changes reconciliation.
           </DialogDescription>
         </DialogHeader>
 
@@ -227,22 +234,22 @@ export function UniqueProteinInvestigationDialog({
                 <AlertTitle>Select the original project FASTA files</AlertTitle>
                 <AlertDescription>
                   HCP Crosswalk verifies both files against the SHA-256 hashes
-                  saved during normalization. The {labels.new} FASTA supplies
-                  every member sequence in each unique group; the {labels.old}{" "}
+                  saved during normalization. The {sourceLabel} FASTA supplies
+                  every member sequence in each unique group; the {targetLabel}{" "}
                   FASTA supplies detected and undetected search targets.
                 </AlertDescription>
               </Alert>
               <div className="grid gap-4 md:grid-cols-2">
                 <FileChoice
-                  label={`${labels.new} FASTA — query source`}
-                  description={`Choose the clean ${labels.new} FASTA used to create this project.`}
+                  label={`${sourceLabel} FASTA — query source`}
+                  description={`Choose the clean ${sourceLabel} FASTA used to create this project.`}
                   file={sourceFile}
                   disabled={running}
                   onChoose={() => void choose("source")}
                 />
                 <FileChoice
-                  label={`${labels.old} FASTA — complete target database`}
-                  description={`Choose the clean ${labels.old} FASTA used to create this project.`}
+                  label={`${targetLabel} FASTA — complete target database`}
+                  description={`Choose the clean ${targetLabel} FASTA used to create this project.`}
                   file={targetFile}
                   disabled={running}
                   onChoose={() => void choose("target")}
@@ -284,9 +291,9 @@ export function UniqueProteinInvestigationDialog({
               <Alert>
                 <Dna />
                 <AlertTitle>
-                  {result.uniqueGroupCount.toLocaleString()} {labels.new} unique
-                  groups searched against{" "}
-                  {result.targetEntryCount.toLocaleString()} {labels.old} FASTA
+                  {result.uniqueGroupCount.toLocaleString()} {sourceLabel}{" "}
+                  unique groups searched against{" "}
+                  {result.targetEntryCount.toLocaleString()} {targetLabel} FASTA
                   entries
                 </AlertTitle>
                 <AlertDescription>
@@ -302,7 +309,7 @@ export function UniqueProteinInvestigationDialog({
                     aria-label="Search unique-protein investigation results"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder={`Search ${labels.new} group or best ${labels.old} match`}
+                    placeholder={`Search ${sourceLabel} group or best ${targetLabel} match`}
                     className="pl-8"
                   />
                 </div>
@@ -320,23 +327,23 @@ export function UniqueProteinInvestigationDialog({
                     <TableRow>
                       <TableHead className="w-14">#</TableHead>
                       <TableHead className="w-44">
-                        {labels.new} representative
+                        {sourceLabel} representative
                       </TableHead>
                       <TableHead className="w-24 text-right">Members</TableHead>
                       <TableHead className="w-48">
-                        Best {labels.old} accession
+                        Best {targetLabel} accession
                       </TableHead>
                       <TableHead className="w-56">
-                        {labels.old} search status
+                        {targetLabel} search status
                       </TableHead>
                       <TableHead className="w-24 text-right">
                         Identity
                       </TableHead>
                       <TableHead className="w-28 text-right">
-                        {labels.new} coverage
+                        {sourceLabel} coverage
                       </TableHead>
                       <TableHead className="w-28 text-right">
-                        {labels.old} coverage
+                        {targetLabel} coverage
                       </TableHead>
                       <TableHead className="w-40 whitespace-normal text-right leading-tight">
                         Peptides conserved
@@ -387,7 +394,7 @@ export function UniqueProteinInvestigationDialog({
                           </TableCell>
                           <TableCell className="whitespace-normal text-xs">
                             {hit?.interpretation ??
-                              `No ${labels.old} match returned at E ≤ 10.`}
+                              `No ${targetLabel} match returned at E ≤ 10.`}
                           </TableCell>
                           <TableCell>
                             <Button
@@ -412,7 +419,8 @@ export function UniqueProteinInvestigationDialog({
               {selectedGroup && (
                 <GroupMatches
                   group={selectedGroup}
-                  labels={labels}
+                  sourceLabel={sourceLabel}
+                  targetLabel={targetLabel}
                   aligning={aligning}
                   onInspect={(hit) => void inspect(hit)}
                 />
@@ -430,12 +438,14 @@ export function UniqueProteinInvestigationDialog({
 
 function GroupMatches({
   group,
-  labels,
+  sourceLabel,
+  targetLabel,
   aligning,
   onInspect,
 }: {
   group: UniqueInvestigationGroup;
-  labels: { old: string; new: string };
+  sourceLabel: string;
+  targetLabel: string;
   aligning: boolean;
   onInspect: (hit: UniqueInvestigationHit) => void;
 }) {
@@ -443,18 +453,18 @@ function GroupMatches({
     <section className="space-y-3 rounded-lg border p-4">
       <div>
         <h3 className="font-semibold">
-          Top {labels.old} matches for {group.representativeAccession}
+          Top {targetLabel} matches for {group.representativeAccession}
         </h3>
         <p className="mt-1 text-xs text-muted-foreground">
           The group contains {group.groupedAccessions.length.toLocaleString()}{" "}
           accession(s), and {group.members.length.toLocaleString()} member
           sequence(s) were searched. Detected-peptide counts are mapped
-          separately to each {labels.new} member.
+          separately to each {sourceLabel} member.
         </p>
         {group.missingSourceAccessions.length > 0 && (
           <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
             {group.missingSourceAccessions.length.toLocaleString()} grouped
-            accession(s) were not found in the selected {labels.new} FASTA.
+            accession(s) were not found in the selected {sourceLabel} FASTA.
           </p>
         )}
       </div>
@@ -462,16 +472,18 @@ function GroupMatches({
         <table className="w-[1440px] table-fixed caption-bottom text-sm">
           <TableHeader className="sticky top-0 z-10 bg-popover">
             <TableRow>
-              <TableHead className="w-40">{labels.new} member</TableHead>
-              <TableHead className="w-40">{labels.old} match</TableHead>
-              <TableHead className="w-72">{labels.old} protein name</TableHead>
-              <TableHead className="w-52">{labels.old} search status</TableHead>
+              <TableHead className="w-40">{sourceLabel} member</TableHead>
+              <TableHead className="w-40">{targetLabel} match</TableHead>
+              <TableHead className="w-72">{targetLabel} protein name</TableHead>
+              <TableHead className="w-52">
+                {targetLabel} search status
+              </TableHead>
               <TableHead className="w-24 text-right">Identity</TableHead>
               <TableHead className="w-28 text-right">
-                {labels.new} coverage
+                {sourceLabel} coverage
               </TableHead>
               <TableHead className="w-28 text-right">
-                {labels.old} coverage
+                {targetLabel} coverage
               </TableHead>
               <TableHead className="w-36 whitespace-normal text-right leading-tight">
                 Conserved peptides
@@ -535,7 +547,7 @@ function GroupMatches({
                         {member.accession}
                       </TableCell>
                       <TableCell colSpan={8} className="text-muted-foreground">
-                        No {labels.old} match returned at E ≤ 10.
+                        No {targetLabel} match returned at E ≤ 10.
                       </TableCell>
                     </TableRow>,
                   ],

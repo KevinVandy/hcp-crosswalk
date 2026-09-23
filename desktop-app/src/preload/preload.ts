@@ -142,11 +142,13 @@ const api: DesktopApi = {
     ipcRenderer.invoke(ipcChannels.closeFastaExplorer, sessionId),
   runUniqueProteinInvestigation: (
     comparisonId,
+    sourceSide,
     sourceFastaPath,
     targetFastaPath,
   ) =>
     ipcRenderer.invoke(ipcChannels.runUniqueProteinInvestigation, {
       comparisonId,
+      sourceSide,
       sourceFastaPath,
       targetFastaPath,
     }),

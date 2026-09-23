@@ -162,6 +162,12 @@ New projects now begin with neutral **Database A** and **Database B** roles rath
 
 The selected names now propagate through setup progress, normalization review, dashboard summaries and settings, unique-protein monitoring, New-unique database investigation, peptide evidence, alignment annotations, and major Excel report headers. Stable Excel worksheet names and the internal `old`/`new` data keys are retained for automation and saved-project compatibility. Existing projects open unchanged, retain their saved names, and can be renamed from the dashboard at any time.
 
+### v0.7.12 Bidirectional unique-protein database investigation
+
+The read-only unique-protein investigation introduced in v0.7.9 now works in both project directions. In **Current unique protein groups**, select either Database A or Database B, then choose **Investigate [selected database] against complete [opposite database] FASTA**. HCP Crosswalk hash-validates the reselected source and target FASTA files, searches every available accession-member sequence from each currently unique source protein group against the complete opposite FASTA—including proteins not detected in the opposite LC-MS search—and retains the five strongest matches per member.
+
+Both directions use the same batch BLAST settings and report detection status, identity, directional source/target coverage, E-value, bit score, detected-peptide conservation, and advisory interpretation. A selected match opens in the complete alignment viewer with detected peptides from the unique source protein underlined; detected target peptides are also shown when the target belongs to an included protein group. Results remain temporary and cannot change reconciliation, exclusions, protein grouping, or report counts. Existing projects and the original Database B-to-Database A workflow remain compatible.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

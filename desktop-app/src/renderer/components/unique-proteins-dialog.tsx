@@ -149,7 +149,7 @@ export function UniqueProteinsDialog({
   reconciliation,
   effectiveProteins,
   onShowCandidatePairs,
-  onInvestigateNew,
+  onInvestigate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -157,7 +157,7 @@ export function UniqueProteinsDialog({
   reconciliation: ReconciliationProjection;
   effectiveProteins: { old: ProteinGroup[]; new: ProteinGroup[] };
   onShowCandidatePairs: (accession: string) => void;
-  onInvestigateNew?: () => void;
+  onInvestigate?: (side: DatabaseSide) => void;
 }) {
   const [side, setSide] = useState<DatabaseSide>("old");
   const [query, setQuery] = useState("");
@@ -337,10 +337,10 @@ export function UniqueProteinsDialog({
             Reconciled Proteins worksheet.
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {side === "new" && onInvestigateNew && counts.new > 0 && (
-              <Button type="button" onClick={onInvestigateNew}>
-                Investigate {databaseLabels.new} against complete{" "}
-                {databaseLabels.old} FASTA
+            {onInvestigate && counts[side] > 0 && (
+              <Button type="button" onClick={() => onInvestigate(side)}>
+                Investigate {databaseLabels[side]} against complete{" "}
+                {databaseLabels[side === "old" ? "new" : "old"]} FASTA
               </Button>
             )}
             <Button

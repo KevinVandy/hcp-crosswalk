@@ -26,6 +26,8 @@ Version 0.7.10 widens the peptide-conservation columns in both New-unique invest
 
 Version 0.7.11 generalizes database nomenclature. New projects use neutral Database A/Database B roles, suggest editable names from selected filenames, and propagate the chosen names through the main UI, unique-protein investigation, alignments, and major Excel report headers. Internal old/new keys and stable worksheet names remain unchanged for backward compatibility, and existing projects can be renamed without recalculation.
 
+Version 0.7.12 makes the unique-protein database investigation bidirectional. Analysts can select current unique groups from either Database A or Database B and batch-search every available group-member sequence against the complete opposite FASTA, including undetected targets. Both directions provide the same five-hit summaries, detection status, directional coverage, peptide conservation, and inspectable detected-peptide alignment while remaining temporary and read-only.
+
 ## Development
 
 ```bash

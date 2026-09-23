@@ -2,6 +2,7 @@ import type {
   AnalysisSettings,
   AnyComparisonProject,
   ComparisonProject,
+  DatabaseSide,
   ExclusionRequest,
   InputSourceFormat,
   NormalizationPreview,
@@ -233,8 +234,8 @@ export type UniqueInvestigationGroup = {
 
 export type UniqueProteinInvestigationResult = {
   id: string;
-  sourceSide: "new";
-  targetKind: "project-old";
+  sourceSide: DatabaseSide;
+  targetKind: "project-old" | "project-new";
   sourceLabel: string;
   targetLabel: string;
   sourceFastaFileName: string;
@@ -366,6 +367,7 @@ export type DesktopApi = {
   closeFastaExplorer: (sessionId: string) => Promise<void>;
   runUniqueProteinInvestigation: (
     comparisonId: string,
+    sourceSide: DatabaseSide,
     sourceFastaPath: string,
     targetFastaPath: string,
   ) => Promise<UniqueProteinInvestigationResult>;

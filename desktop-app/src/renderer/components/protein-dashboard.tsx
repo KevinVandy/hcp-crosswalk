@@ -58,6 +58,7 @@ import { cn } from "@/lib/utils";
 import type {
   AnalysisSettings,
   ComparisonProject,
+  DatabaseSide,
   ExclusionRequest,
   PairDisposition,
   ReviewStatus,
@@ -353,7 +354,8 @@ export function ProteinDashboard({
   const [lastInspectedId, setLastInspectedId] = useState<string>();
   const [showWarnings, setShowWarnings] = useState(false);
   const [showUniqueProteins, setShowUniqueProteins] = useState(false);
-  const [showUniqueInvestigation, setShowUniqueInvestigation] = useState(false);
+  const [uniqueInvestigationSource, setUniqueInvestigationSource] =
+    useState<DatabaseSide>();
   const [acknowledgingWarningId, setAcknowledgingWarningId] =
     useState<string>();
   const [warningNote, setWarningNote] = useState("");
@@ -844,21 +846,24 @@ export function ProteinDashboard({
             block: "start",
           });
         }}
-        onInvestigateNew={
+        onInvestigate={
           comparisonId && desktopShell
-            ? () => {
+            ? (side) => {
                 setShowUniqueProteins(false);
-                setShowUniqueInvestigation(true);
+                setUniqueInvestigationSource(side);
               }
             : undefined
         }
       />
-      {comparisonId && showUniqueInvestigation && (
+      {comparisonId && uniqueInvestigationSource && (
         <Suspense fallback={null}>
           <UniqueProteinInvestigationDialog
             open
-            onOpenChange={setShowUniqueInvestigation}
+            onOpenChange={(open) => {
+              if (!open) setUniqueInvestigationSource(undefined);
+            }}
             comparisonId={comparisonId}
+            sourceSide={uniqueInvestigationSource}
             labels={databaseLabels}
           />
         </Suspense>
