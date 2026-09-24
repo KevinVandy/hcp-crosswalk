@@ -250,6 +250,43 @@ export type UniqueProteinInvestigationResult = {
   groups: UniqueInvestigationGroup[];
 };
 
+export type UniqueReferenceQueryOrigin = "source" | "target";
+
+export type UniqueReferenceHit = {
+  queryOrigin: UniqueReferenceQueryOrigin;
+  queryAccession: string;
+  referenceAccession: string;
+  referenceIdentifier: string;
+  referenceName: string;
+  referenceDescription: string;
+  referenceLength: number;
+  identity: number;
+  queryCoverage: number;
+  referenceCoverage: number;
+  eValue: number;
+  bitScore: number;
+};
+
+export type UniqueReferenceQueryResult = {
+  origin: UniqueReferenceQueryOrigin;
+  side: DatabaseSide;
+  accession: string;
+  name: string;
+  detectedPeptideCount: number;
+  hits: UniqueReferenceHit[];
+};
+
+export type UniqueReferenceSearchResult = {
+  id: string;
+  investigationId: string;
+  referenceFileName: string;
+  referenceSha256: string;
+  referenceEntryCount: number;
+  generatedAt: string;
+  parameters: Record<string, string | number | boolean>;
+  queries: UniqueReferenceQueryResult[];
+};
+
 export type UniqueProteinInvestigationProgress = {
   stage: "validating" | "database" | "searching" | "summarizing";
   message: string;
@@ -376,6 +413,21 @@ export type DesktopApi = {
     queryAccession: string,
     targetAccession: string,
   ) => Promise<FastaExplorerAlignment>;
+  searchUniqueProteinReference: (
+    investigationId: string,
+    referenceFastaPath: string,
+    queries: Array<{
+      origin: UniqueReferenceQueryOrigin;
+      accession: string;
+    }>,
+  ) => Promise<UniqueReferenceSearchResult>;
+  alignUniqueProteinReference: (
+    investigationId: string,
+    referenceSearchId: string,
+    queryOrigin: UniqueReferenceQueryOrigin,
+    queryAccession: string,
+    referenceAccession: string,
+  ) => Promise<FastaExplorerAlignment>;
   closeUniqueProteinInvestigation: (investigationId: string) => Promise<void>;
   cancelUniqueProteinInvestigation: () => Promise<boolean>;
   onUniqueProteinInvestigationProgress: (
@@ -423,6 +475,8 @@ export const ipcChannels = {
   closeFastaExplorer: "fasta-explorer:close",
   runUniqueProteinInvestigation: "unique-investigation:run",
   alignUniqueProteinInvestigation: "unique-investigation:align",
+  searchUniqueProteinReference: "unique-investigation:reference-search",
+  alignUniqueProteinReference: "unique-investigation:reference-align",
   closeUniqueProteinInvestigation: "unique-investigation:close",
   cancelUniqueProteinInvestigation: "unique-investigation:cancel",
   uniqueProteinInvestigationProgress: "unique-investigation:progress",

@@ -177,8 +177,9 @@ it("labels and exports a publication-quality FASTA alignment", async () => {
   expect(screen.getByText("BLAST HSP metrics")).toBeTruthy();
   expect(screen.getByText("Complete-display metrics")).toBeTruthy();
   expect(screen.getAllByText(/G3IA12/).length).toBeGreaterThan(0);
-  expect(screen.getByText(/^G3IA12 1$/)).toBeTruthy();
-  expect(screen.getByText(/^A0A8C2MC57 1$/)).toBeTruthy();
+  expect(screen.getAllByText(/^G3IA12$/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/^A0A8C2MC57$/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/^FASTA accession$/)).toHaveLength(2);
   expect(screen.getByText(/BLOSUM45/)).toBeTruthy();
   expect(
     screen.getByText(/This advisory does not reject the alignment/),
@@ -189,8 +190,10 @@ it("labels and exports a publication-quality FASTA alignment", async () => {
   expect(fileName).toBe(
     "HCP-Crosswalk-G3IA12-vs-A0A8C2MC57-fasta-explorer.svg",
   );
-  expect(svg).toContain(">G3IA12 1</text>");
-  expect(svg).toContain(">A0A8C2MC57 1</text>");
+  expect(svg).toContain("UniProt Old FASTA record: G3IA12");
+  expect(svg).toContain("UniProt New FASTA record: A0A8C2MC57");
+  expect(svg).toContain(">G3IA12</text>");
+  expect(svg).toContain(">A0A8C2MC57</text>");
   expect(svg).toContain("BLAST HSP —");
   expect(svg).toContain("Complete display —");
   expect(svg).toContain('stroke="#C62828"');

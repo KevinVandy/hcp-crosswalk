@@ -71,9 +71,11 @@ import {
   searchFastaExplorer,
 } from "./fasta-explorer";
 import {
+  alignUniqueProteinReference,
   alignUniqueProteinInvestigation,
   closeUniqueProteinInvestigation,
   runUniqueProteinInvestigation,
+  searchUniqueProteinReference,
 } from "./unique-protein-investigation";
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
@@ -304,7 +306,7 @@ function registerIpc() {
           ],
         },
         fasta: {
-          title: "Choose a clean CHO FASTA",
+          title: "Choose a protein FASTA file",
           filters: [
             { name: "FASTA sequences", extensions: ["fasta", "fa", "faa"] },
           ],
@@ -545,6 +547,31 @@ function registerIpc() {
   );
   ipcMain.handle(ipcChannels.alignUniqueProteinInvestigation, (_event, input) =>
     alignUniqueProteinInvestigation({
+      ...input,
+      blastBinDirectory: resolveBlastBinDirectory(),
+    }),
+  );
+  ipcMain.handle(
+    ipcChannels.searchUniqueProteinReference,
+    async (_event, input) => {
+      if (activeUniqueInvestigation)
+        throw new Error("A protein investigation is already running.");
+      const controller = new AbortController();
+      activeUniqueInvestigation = controller;
+      try {
+        return await searchUniqueProteinReference({
+          ...input,
+          blastBinDirectory: resolveBlastBinDirectory(),
+          signal: controller.signal,
+        });
+      } finally {
+        if (activeUniqueInvestigation === controller)
+          activeUniqueInvestigation = undefined;
+      }
+    },
+  );
+  ipcMain.handle(ipcChannels.alignUniqueProteinReference, (_event, input) =>
+    alignUniqueProteinReference({
       ...input,
       blastBinDirectory: resolveBlastBinDirectory(),
     }),

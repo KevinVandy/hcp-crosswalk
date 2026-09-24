@@ -20,6 +20,9 @@ import type {
   UniqueInvestigationTargetStatus,
   UniqueProteinInvestigationProgress,
   UniqueProteinInvestigationResult,
+  UniqueReferenceQueryOrigin,
+  UniqueReferenceQueryResult,
+  UniqueReferenceSearchResult,
 } from "../shared/ipc";
 import { alignmentQualityWarnings } from "../shared/alignment-quality";
 import { buildFullLengthBlastAlignment } from "../shared/refined-alignment";
@@ -52,6 +55,20 @@ type InvestigationSession = {
   target: ParsedFasta;
   sourceMembers: Map<string, SourceMember>;
   includedTargets: Map<string, ProteinGroup>;
+  referenceSearches: Map<string, ReferenceSearchSession>;
+};
+
+type ReferenceQuery = {
+  origin: UniqueReferenceQueryOrigin;
+  side: DatabaseSide;
+  protein: FastaProtein;
+  detectedPeptides: string[];
+};
+
+type ReferenceSearchSession = {
+  result: UniqueReferenceSearchResult;
+  reference: ParsedFasta;
+  queries: Map<string, ReferenceQuery>;
 };
 
 const sessions = new Map<string, InvestigationSession>();
@@ -483,17 +500,21 @@ export async function runUniqueProteinInvestigation(input: {
   }
   const groups: UniqueInvestigationGroup[] = uniqueProteins.map((protein) => {
     const members = membersByGroup.get(protein.id) ?? [];
+    const representative = representativeAccession(protein);
+    const representativeFasta = source.proteins.get(representative);
     const bestHit = members
       .flatMap((member) => member.hits)
       .sort((left, right) => right.bitScore - left.bitScore)[0];
     return {
       proteinId: protein.id,
-      representativeAccession: representativeAccession(protein),
+      representativeAccession: representative,
       groupedAccessions: protein.accessions,
       proteinName:
-        protein.preferredNames[0] ??
-        protein.names[0] ??
-        protein.descriptions[0] ??
+        representativeFasta?.name ||
+        members[0]?.name ||
+        protein.names[0] ||
+        protein.descriptions[0] ||
+        protein.preferredNames[0] ||
         "No description",
       detectedPeptideCount: new Set(
         protein.peptides.map((peptide) => peptide.sequence),
@@ -538,8 +559,302 @@ export async function runUniqueProteinInvestigation(input: {
     target,
     sourceMembers,
     includedTargets,
+    referenceSearches: new Map(),
   });
   return result;
+}
+
+function referenceQueryKey(
+  origin: UniqueReferenceQueryOrigin,
+  accession: string,
+) {
+  return `${origin}:${accession}`;
+}
+
+function resolveReferenceQuery(
+  session: InvestigationSession,
+  origin: UniqueReferenceQueryOrigin,
+  accession: string,
+): ReferenceQuery {
+  if (origin === "source") {
+    const member = session.sourceMembers.get(accession);
+    if (!member)
+      throw new Error(
+        "The selected source protein is not in this investigation.",
+      );
+    return {
+      origin,
+      side: session.sourceSide,
+      protein: member.fastaProtein,
+      detectedPeptides: member.detectedPeptides,
+    };
+  }
+  const protein = session.target.proteins.get(accession);
+  if (!protein)
+    throw new Error(
+      "The selected matched protein is not in this investigation.",
+    );
+  const included = session.includedTargets.get(accession);
+  return {
+    origin,
+    side: session.targetSide,
+    protein,
+    detectedPeptides: included
+      ? [...new Set(included.peptides.map((peptide) => peptide.sequence))]
+      : [],
+  };
+}
+
+export async function searchUniqueProteinReference(input: {
+  investigationId: string;
+  referenceFastaPath: string;
+  queries: Array<{
+    origin: UniqueReferenceQueryOrigin;
+    accession: string;
+  }>;
+  blastBinDirectory?: string;
+  signal?: AbortSignal;
+}): Promise<UniqueReferenceSearchResult> {
+  const session = sessions.get(input.investigationId);
+  if (!session)
+    throw new Error(
+      "This unique-protein investigation session has expired. Run it again.",
+    );
+  const requested = input.queries
+    .map((query) =>
+      resolveReferenceQuery(session, query.origin, query.accession),
+    )
+    .filter(
+      (query, index, all) =>
+        all.findIndex(
+          (candidate) =>
+            candidate.origin === query.origin &&
+            candidate.protein.accession === query.protein.accession,
+        ) === index,
+    );
+  if (!requested.length)
+    throw new Error("Select at least one project protein to search.");
+
+  const referenceBuffer = await readFile(input.referenceFastaPath);
+  const reference = parseFasta(referenceBuffer);
+  const targets = [...reference.proteins.values()];
+  if (!targets.length)
+    throw new Error(
+      "The selected reference FASTA contains no protein sequences.",
+    );
+  const queryById = new Map<string, ReferenceQuery>(
+    requested.map((query, index) => [`q${index}`, query] as const),
+  );
+  const targetById = new Map<string, FastaProtein>(
+    targets.map((protein, index) => [`r${index}`, protein] as const),
+  );
+  const hitsByQuery = new Map<string, UniqueReferenceQueryResult["hits"]>();
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "hcp-crosswalk-reference-investigation-"),
+  );
+  try {
+    const queryPath = path.join(directory, "queries.fasta");
+    const targetPath = path.join(directory, "reference.fasta");
+    const databasePath = path.join(directory, "reference-db");
+    const outputPath = path.join(directory, "matches.tsv");
+    await Promise.all([
+      writeFile(
+        queryPath,
+        [...queryById.entries()]
+          .map(([id, query]) => `>${id}\n${query.protein.sequence}`)
+          .join("\n") + "\n",
+        "utf8",
+      ),
+      writeFile(
+        targetPath,
+        targets
+          .map((protein, index) => `>r${index}\n${protein.sequence}`)
+          .join("\n") + "\n",
+        "utf8",
+      ),
+    ]);
+    await run(
+      blastExecutable(input.blastBinDirectory, "makeblastdb"),
+      ["-in", targetPath, "-dbtype", "prot", "-out", databasePath],
+      input.signal,
+    );
+    await run(
+      blastExecutable(input.blastBinDirectory, "blastp"),
+      [
+        "-query",
+        queryPath,
+        "-db",
+        databasePath,
+        "-task",
+        batchBlastParameters.task,
+        "-evalue",
+        String(batchBlastParameters.eValue),
+        "-max_target_seqs",
+        String(batchBlastParameters.maxTargetSequences),
+        "-max_hsps",
+        String(batchBlastParameters.maxHsps),
+        "-num_threads",
+        "4",
+        "-outfmt",
+        "6 qseqid sseqid pident qcovs length qlen slen evalue bitscore",
+        "-out",
+        outputPath,
+      ],
+      input.signal,
+    );
+    const output = await readFile(outputPath, "utf8");
+    for (const line of output.trim().split(/\r?\n/)) {
+      if (!line) continue;
+      const fields = line.split("\t");
+      const query = queryById.get(fields[0] ?? "");
+      const target = targetById.get(fields[1] ?? "");
+      if (!query || !target) continue;
+      const key = referenceQueryKey(query.origin, query.protein.accession);
+      const entries = hitsByQuery.get(key) ?? [];
+      if (
+        entries.some((entry) => entry.referenceAccession === target.accession)
+      )
+        continue;
+      const alignedLength = Number(fields[4]);
+      const targetLength = Number(fields[6]);
+      entries.push({
+        queryOrigin: query.origin,
+        queryAccession: query.protein.accession,
+        referenceAccession: target.accession,
+        referenceIdentifier: target.identifier,
+        referenceName: target.name,
+        referenceDescription: target.description,
+        referenceLength: target.sequence.length,
+        identity: Number(fields[2]),
+        queryCoverage: Number(fields[3]),
+        referenceCoverage:
+          targetLength > 0 ? (alignedLength / targetLength) * 100 : 0,
+        eValue: Number(fields[7]),
+        bitScore: Number(fields[8]),
+      });
+      entries.sort((left, right) => right.bitScore - left.bitScore);
+      hitsByQuery.set(key, entries.slice(0, 5));
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+
+  const id = randomUUID();
+  const queryMap = new Map(
+    requested.map((query) => [
+      referenceQueryKey(query.origin, query.protein.accession),
+      query,
+    ]),
+  );
+  const result: UniqueReferenceSearchResult = {
+    id,
+    investigationId: input.investigationId,
+    referenceFileName: path.basename(input.referenceFastaPath),
+    referenceSha256: sha256(referenceBuffer),
+    referenceEntryCount: targets.length,
+    generatedAt: new Date().toISOString(),
+    parameters: batchBlastParameters,
+    queries: requested.map((query) => ({
+      origin: query.origin,
+      side: query.side,
+      accession: query.protein.accession,
+      name: query.protein.name || query.protein.description,
+      detectedPeptideCount: query.detectedPeptides.length,
+      hits:
+        hitsByQuery.get(
+          referenceQueryKey(query.origin, query.protein.accession),
+        ) ?? [],
+    })),
+  };
+  session.referenceSearches.set(id, { result, reference, queries: queryMap });
+  return result;
+}
+
+export async function alignUniqueProteinReference(input: {
+  investigationId: string;
+  referenceSearchId: string;
+  queryOrigin: UniqueReferenceQueryOrigin;
+  queryAccession: string;
+  referenceAccession: string;
+  blastBinDirectory?: string;
+}): Promise<FastaExplorerAlignment> {
+  const session = sessions.get(input.investigationId);
+  const search = session?.referenceSearches.get(input.referenceSearchId);
+  if (!session || !search)
+    throw new Error("This reference investigation has expired. Run it again.");
+  const query = search.queries.get(
+    referenceQueryKey(input.queryOrigin, input.queryAccession),
+  );
+  const reference = search.reference.proteins.get(input.referenceAccession);
+  if (!query || !reference)
+    throw new Error("The selected reference match could not be found.");
+  if (input.blastBinDirectory)
+    process.env.BLAST_BIN_DIR = input.blastBinDirectory;
+  const referenceSide: DatabaseSide = query.side === "old" ? "new" : "old";
+  const aligned = await runSensitivePairAlignment(
+    asProteinGroup(query.protein, "old"),
+    asProteinGroup(reference, "new"),
+  );
+  const selectedHsps = aligned.metrics.hsps.filter((hsp) =>
+    aligned.metrics.selectedHspIds.includes(hsp.id),
+  );
+  const fullLength = buildFullLengthBlastAlignment(
+    query.protein.sequence,
+    reference.sequence,
+    selectedHsps,
+  );
+  const complete = summarizeAlignmentStrings(
+    fullLength.oldAligned,
+    fullLength.newAligned,
+    query.protein.sequence.length,
+    reference.sequence.length,
+  );
+  return {
+    left: fastaEntry(
+      query.protein,
+      query.side,
+      query.detectedPeptides,
+      query.detectedPeptides.length > 0,
+    ),
+    right: fastaEntry(reference, referenceSide, [], false),
+    identity: aligned.metrics.identity,
+    positiveSimilarity: aligned.metrics.positiveSimilarity,
+    leftCoverage: aligned.metrics.oldCoverage,
+    rightCoverage: aligned.metrics.newCoverage,
+    eValue: aligned.metrics.eValue,
+    bitScore: aligned.metrics.bitScore,
+    method: {
+      name: "Sensitive pairwise BLAST",
+      queryAccession: query.protein.accession,
+      subjectAccession: reference.accession,
+      parameters: sensitiveBlastParameters,
+    },
+    completeStatistics: {
+      identity: complete.identity,
+      leftCoverage: complete.oldCoverage,
+      rightCoverage: complete.newCoverage,
+      alignedResidues: complete.alignedResidues,
+      gaps: complete.gaps,
+    },
+    qualityWarnings: alignmentQualityWarnings(
+      aligned.metrics,
+      { ...complete, sharedPeptidesAligned: 0 },
+      0,
+    ),
+    fullLength: {
+      leftAligned: fullLength.oldAligned,
+      rightAligned: fullLength.newAligned,
+      warnings: fullLength.warnings,
+    },
+    hsps: selectedHsps.map((hsp) => ({
+      leftStart: hsp.oldStart,
+      leftEnd: hsp.oldEnd,
+      rightStart: hsp.newStart,
+      rightEnd: hsp.newEnd,
+      leftAligned: hsp.oldAligned,
+      rightAligned: hsp.newAligned,
+    })),
+  };
 }
 
 export async function alignUniqueProteinInvestigation(input: {

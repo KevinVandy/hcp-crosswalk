@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -370,6 +370,8 @@ export function AlignmentView({
   alignment,
   labels,
   onExportFigure,
+  afterAlignment,
+  showTheoreticalDigest = true,
 }: {
   alignment: FastaExplorerAlignment;
   labels: { old: string; new: string };
@@ -377,6 +379,8 @@ export function AlignmentView({
     contents: string,
     suggestedFileName: string,
   ) => Promise<boolean>;
+  afterAlignment?: ReactNode;
+  showTheoreticalDigest?: boolean;
 }) {
   const [exporting, setExporting] = useState(false);
   const width = 72;
@@ -514,9 +518,12 @@ export function AlignmentView({
         key={offset}
         className="mb-4 min-w-max font-mono text-[12px] leading-5"
       >
-        <div className="grid grid-cols-[11rem_auto] gap-2">
+        <div className="grid grid-cols-[10rem_3.5rem_auto] gap-2">
           <span className="truncate font-semibold text-muted-foreground">
-            {alignment.left.accession} {leftStart}
+            {alignment.left.accession}
+          </span>
+          <span className="text-right font-semibold text-muted-foreground tabular-nums">
+            {leftStart}
           </span>
           <SequenceLine
             sequence={left}
@@ -525,13 +532,17 @@ export function AlignmentView({
             tone="left"
           />
         </div>
-        <div className="grid grid-cols-[11rem_auto] gap-2">
+        <div className="grid grid-cols-[10rem_3.5rem_auto] gap-2">
+          <span />
           <span />
           <span className="whitespace-pre text-foreground/70">{marks}</span>
         </div>
-        <div className="grid grid-cols-[11rem_auto] gap-2">
+        <div className="grid grid-cols-[10rem_3.5rem_auto] gap-2">
           <span className="truncate font-semibold text-muted-foreground">
-            {alignment.right.accession} {rightStart}
+            {alignment.right.accession}
+          </span>
+          <span className="text-right font-semibold text-muted-foreground tabular-nums">
+            {rightStart}
           </span>
           <SequenceLine
             sequence={right}
@@ -695,6 +706,26 @@ export function AlignmentView({
             </Alert>
           ))}
           <div className="overflow-x-auto rounded-lg border bg-muted/20 p-3">
+            <div className="mb-3 grid min-w-max gap-2 border-b pb-3 text-xs sm:grid-cols-2">
+              <div className="flex items-baseline gap-2 rounded-md bg-background px-3 py-2 ring-1 ring-foreground/10">
+                <span className="font-semibold">
+                  {labels[alignment.left.side]}
+                </span>
+                <span className="text-muted-foreground">FASTA accession</span>
+                <code className="font-semibold text-foreground">
+                  {alignment.left.accession}
+                </code>
+              </div>
+              <div className="flex items-baseline gap-2 rounded-md bg-background px-3 py-2 ring-1 ring-foreground/10">
+                <span className="font-semibold">
+                  {labels[alignment.right.side]}
+                </span>
+                <span className="text-muted-foreground">FASTA accession</span>
+                <code className="font-semibold text-foreground">
+                  {alignment.right.accession}
+                </code>
+              </div>
+            </div>
             <div className="mb-4 flex min-w-max flex-wrap gap-x-5 gap-y-1 border-b pb-3 text-[11px]">
               <span className="font-medium text-[#C62828] dark:text-[#EF5350]">
                 ━ {labels[alignment.left.side]} detected peptide
@@ -703,27 +734,30 @@ export function AlignmentView({
                 ━ {labels[alignment.right.side]} detected peptide
               </span>
               <span className="text-muted-foreground">
-                Sequence rows use protein accessions; database names remain in
-                this legend and the alignment metadata.
+                Sequence rows use accession-only labels; starting residue
+                coordinates appear immediately before each sequence.
               </span>
             </div>
             {chunks}
           </div>
         </CardContent>
       </Card>
-      <TheoreticalDigestPanel
-        key={`${alignment.left.side}:${alignment.left.accession}:${alignment.right.side}:${alignment.right.accession}`}
-        left={{
-          accession: alignment.left.accession,
-          sequence: leftFullSequence,
-          label: labels[alignment.left.side],
-        }}
-        right={{
-          accession: alignment.right.accession,
-          sequence: rightFullSequence,
-          label: labels[alignment.right.side],
-        }}
-      />
+      {afterAlignment}
+      {showTheoreticalDigest && (
+        <TheoreticalDigestPanel
+          key={`${alignment.left.side}:${alignment.left.accession}:${alignment.right.side}:${alignment.right.accession}`}
+          left={{
+            accession: alignment.left.accession,
+            sequence: leftFullSequence,
+            label: labels[alignment.left.side],
+          }}
+          right={{
+            accession: alignment.right.accession,
+            sequence: rightFullSequence,
+            label: labels[alignment.right.side],
+          }}
+        />
+      )}
     </>
   );
 }

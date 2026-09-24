@@ -8,9 +8,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ComparisonProject, ProteinGroup } from "../shared/domain";
 import { sha256 } from "../worker/proteinpilot";
 import {
+  alignUniqueProteinReference,
   alignUniqueProteinInvestigation,
   closeUniqueProteinInvestigation,
   runUniqueProteinInvestigation,
+  searchUniqueProteinReference,
 } from "./unique-protein-investigation";
 
 const temporaryDirectories: string[] = [];
@@ -38,7 +40,7 @@ function protein(
     accessions: [accession],
     names: [`${accession} protein`],
     descriptions: [`${accession} protein`],
-    preferredNames: [],
+    preferredNames: [`${accession}_GENE`],
     peptides: peptides.map((peptide, index) => ({
       key: `${peptide}:${index}`,
       sequence: peptide,
@@ -65,13 +67,17 @@ async function fixture() {
   temporaryDirectories.push(directory);
   const sourcePath = path.join(directory, "new.fasta");
   const targetPath = path.join(directory, "old.fasta");
+  const referencePath = path.join(directory, "mouse-refseq.fasta");
   const sourceText =
     ">sp|NEW1|NEW1_CRIGR New unique protein OS=Cricetulus griseus OX=10029\nMPEPTIDEKAAAAAA\n>sp|NEW_UNDETECTED|NEW_UNDETECTED_CRIGR Undetected reverse homolog OS=Cricetulus griseus OX=10029\nMSEQUENCEKTTTTT\n";
   const targetText =
     ">sp|OLD_UNDETECTED|OLD_UNDETECTED_CRIGR Undetected homolog OS=Cricetulus griseus OX=10029\nMPEPTIDEKAAAAAA\n>sp|OLD_DETECTED|OLD_DETECTED_CRIGR Detected protein OS=Cricetulus griseus OX=10029\nMSEQUENCEKTTTTT\n";
+  const referenceText =
+    ">ref|MOUSE_REF_1| Mouse reference homolog OS=Mus musculus OX=10090\nMPEPTIDEKAAAAAA\n>ref|MOUSE_REF_2| Mouse second homolog OS=Mus musculus OX=10090\nMSEQUENCEKTTTTT\n";
   await Promise.all([
     writeFile(sourcePath, sourceText, "utf8"),
     writeFile(targetPath, targetText, "utf8"),
+    writeFile(referencePath, referenceText, "utf8"),
   ]);
   const newProtein = protein("new", "new-group", "NEW1", "MPEPTIDEKAAAAAA", [
     "PEPTIDE",
@@ -99,6 +105,7 @@ async function fixture() {
     sourceSide: "new" as const,
     sourceFastaPath: sourcePath,
     targetFastaPath: targetPath,
+    referencePath,
     project,
   };
 }
@@ -137,6 +144,7 @@ describe("unique-protein investigation", () => {
         mappedDetectedPeptides: 1,
         conservedDetectedPeptides: 1,
       });
+      expect(result.groups[0]?.proteinName).toBe("New unique protein");
       closeUniqueProteinInvestigation(result.id);
     },
     30_000,
@@ -156,6 +164,7 @@ describe("unique-protein investigation", () => {
       expect(result.sourceSide).toBe("old");
       expect(result.targetKind).toBe("project-new");
       expect(result.uniqueGroupCount).toBe(1);
+      expect(result.groups[0]?.proteinName).toBe("Detected protein");
       expect(result.groups[0]?.bestHit).toMatchObject({
         queryAccession: "OLD_DETECTED",
         targetAccession: "NEW_UNDETECTED",
@@ -180,6 +189,51 @@ describe("unique-protein investigation", () => {
         detected: false,
       });
       closeUniqueProteinInvestigation(result.id);
+    },
+    30_000,
+  );
+
+  it.skipIf(!existsSync(path.join(blastDirectory, "blastp.exe")))(
+    "searches either displayed protein against an optional reference FASTA",
+    async () => {
+      const input = await fixture();
+      const investigation = await runUniqueProteinInvestigation({
+        ...input,
+        blastBinDirectory: blastDirectory,
+      });
+      const best = investigation.groups[0]!.bestHit!;
+      const reference = await searchUniqueProteinReference({
+        investigationId: investigation.id,
+        referenceFastaPath: input.referencePath,
+        queries: [
+          { origin: "source", accession: best.queryAccession },
+          { origin: "target", accession: best.targetAccession },
+        ],
+        blastBinDirectory: blastDirectory,
+      });
+      expect(reference.referenceFileName).toBe("mouse-refseq.fasta");
+      expect(reference.queries).toHaveLength(2);
+      expect(reference.queries[0]?.hits[0]).toMatchObject({
+        queryAccession: "NEW1",
+        referenceAccession: "MOUSE_REF_1",
+      });
+      const alignment = await alignUniqueProteinReference({
+        investigationId: investigation.id,
+        referenceSearchId: reference.id,
+        queryOrigin: "source",
+        queryAccession: "NEW1",
+        referenceAccession: "MOUSE_REF_1",
+        blastBinDirectory: blastDirectory,
+      });
+      expect(alignment.left).toMatchObject({
+        accession: "NEW1",
+        detectedPeptides: ["PEPTIDE"],
+      });
+      expect(alignment.right).toMatchObject({
+        accession: "MOUSE_REF_1",
+        detected: false,
+      });
+      closeUniqueProteinInvestigation(investigation.id);
     },
     30_000,
   );

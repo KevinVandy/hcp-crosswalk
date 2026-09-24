@@ -113,6 +113,7 @@ it("runs a New-to-Old batch investigation and displays undetected Old matches", 
     0,
   );
   expect(screen.getAllByText("Not detected").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("New unique protein").length).toBeGreaterThan(0);
   expect(
     screen.getByText(/all mapped New detected peptides are conserved/),
   ).toBeTruthy();

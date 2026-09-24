@@ -162,6 +162,30 @@ const api: DesktopApi = {
       queryAccession,
       targetAccession,
     }),
+  searchUniqueProteinReference: (
+    investigationId,
+    referenceFastaPath,
+    queries,
+  ) =>
+    ipcRenderer.invoke(ipcChannels.searchUniqueProteinReference, {
+      investigationId,
+      referenceFastaPath,
+      queries,
+    }),
+  alignUniqueProteinReference: (
+    investigationId,
+    referenceSearchId,
+    queryOrigin,
+    queryAccession,
+    referenceAccession,
+  ) =>
+    ipcRenderer.invoke(ipcChannels.alignUniqueProteinReference, {
+      investigationId,
+      referenceSearchId,
+      queryOrigin,
+      queryAccession,
+      referenceAccession,
+    }),
   closeUniqueProteinInvestigation: (investigationId) =>
     ipcRenderer.invoke(
       ipcChannels.closeUniqueProteinInvestigation,
