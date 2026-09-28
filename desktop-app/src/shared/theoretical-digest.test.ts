@@ -80,10 +80,13 @@ describe("theoretical tryptic digestion", () => {
       leftLabel: "Database A",
       rightLabel: "Database B",
       settings,
+      leftDetectedPeptides: ["AAAK"],
     });
     expect(tsv).toContain("Monoisotopic Neutral Mass (Da)");
     expect(tsv).toContain("Shared\tAAAK");
     expect(tsv).toContain("After K/R, except before P");
     expect(tsv).toContain("Database A Position(s)");
+    expect(tsv).toContain("Detected in Database A");
+    expect(tsv).toContain("Yes\tNo");
   });
 });

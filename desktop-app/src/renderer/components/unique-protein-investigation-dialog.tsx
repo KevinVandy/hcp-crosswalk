@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Dna, FolderOpen, LoaderCircle, Search, X } from "lucide-react";
+import {
+  ClipboardCopy,
+  Dna,
+  FolderOpen,
+  LoaderCircle,
+  Maximize2,
+  Minimize2,
+  Search,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { AlignmentView } from "@/components/fasta-explorer";
@@ -51,6 +60,25 @@ function statusVariant(hit: UniqueInvestigationHit) {
 
 function formatPercent(value: number) {
   return `${value.toFixed(1)}%`;
+}
+
+function tsvCell(value: string | number) {
+  return String(value)
+    .replace(/[\t\r\n]+/g, " ")
+    .trim();
+}
+
+async function copyRowsForExcel(
+  headings: string[],
+  rows: Array<Array<string | number>>,
+  successMessage: string,
+) {
+  await navigator.clipboard.writeText(
+    [headings, ...rows]
+      .map((row) => row.map((value) => tsvCell(value)).join("\t"))
+      .join("\n"),
+  );
+  toast.success(successMessage);
 }
 
 function FileChoice({
@@ -113,6 +141,7 @@ export function UniqueProteinInvestigationDialog({
   const [selectedGroupId, setSelectedGroupId] = useState<string>();
   const [alignment, setAlignment] = useState<FastaExplorerAlignment>();
   const [aligning, setAligning] = useState(false);
+  const [useMaximumWidth, setUseMaximumWidth] = useState(true);
 
   useEffect(
     () => window.hcpCrosswalk.onUniqueProteinInvestigationProgress(setProgress),
@@ -219,13 +248,69 @@ export function UniqueProteinInvestigationDialog({
     onOpenChange(next);
   };
 
+  const copySummary = async () => {
+    await copyRowsForExcel(
+      [
+        "Row",
+        `${sourceLabel} Representative`,
+        `${sourceLabel} Protein Name`,
+        "Members",
+        `Best ${targetLabel} Accession`,
+        `${targetLabel} Search Status`,
+        "Identity (%)",
+        `${sourceLabel} Coverage (%)`,
+        `${targetLabel} Coverage (%)`,
+        "Conserved Detected Peptides",
+        "Mapped Detected Peptides",
+        "Interpretation",
+      ],
+      visibleGroups.map((group, index) => {
+        const hit = group.bestHit;
+        return [
+          index + 1,
+          group.representativeAccession,
+          group.proteinName || "No description",
+          group.members.length,
+          hit?.targetAccession ?? "No match",
+          hit ? statusLabel(hit) : "No match",
+          hit?.identity.toFixed(1) ?? "",
+          hit?.queryCoverage.toFixed(1) ?? "",
+          hit?.targetCoverage.toFixed(1) ?? "",
+          hit?.conservedDetectedPeptides ?? "",
+          hit?.mappedDetectedPeptides ?? "",
+          hit?.interpretation ?? `No ${targetLabel} match returned at E ≤ 10.`,
+        ];
+      }),
+      `${visibleGroups.length.toLocaleString()} investigation summary rows copied for Excel`,
+    );
+  };
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="h-[94vh] w-[97vw]! max-w-[1700px]! grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0">
+      <DialogContent
+        className="h-[94vh] resize-x grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0"
+        style={{
+          width: useMaximumWidth ? "98vw" : "88vw",
+          maxWidth: useMaximumWidth ? "2400px" : "1700px",
+          minWidth: "min(760px, calc(100vw - 2rem))",
+        }}
+      >
         <DialogHeader className="border-b px-5 py-4 pr-12">
-          <DialogTitle>
-            {sourceLabel}-unique protein database investigation
-          </DialogTitle>
+          <div className="flex items-center justify-between gap-4">
+            <DialogTitle>
+              {sourceLabel}-unique protein database investigation
+            </DialogTitle>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="mr-2 shrink-0"
+              onClick={() => setUseMaximumWidth((current) => !current)}
+            >
+              {useMaximumWidth ? <Minimize2 /> : <Maximize2 />}
+              {useMaximumWidth ? "Standard width" : "Use maximum width"}
+            </Button>
+          </div>
           <DialogDescription>
             Batch-search every current {sourceLabel} unique protein group
             against every sequence in the complete {targetLabel} FASTA. This
@@ -320,13 +405,23 @@ export function UniqueProteinInvestigationDialog({
                     className="pl-8"
                   />
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void closeResult()}
-                >
-                  Run another investigation
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!visibleGroups.length}
+                    onClick={() => void copySummary()}
+                  >
+                    <ClipboardCopy /> Copy visible table for Excel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void closeResult()}
+                  >
+                    Run another investigation
+                  </Button>
+                </div>
               </div>
               <div className="max-h-[45vh] overflow-auto rounded-lg border [scrollbar-gutter:stable]">
                 <table className="w-[1950px] table-fixed caption-bottom text-sm">
@@ -799,24 +894,71 @@ function GroupMatches({
   aligning: boolean;
   onInspect: (hit: UniqueInvestigationHit) => void;
 }) {
+  const matchRows = group.members.flatMap((member) =>
+    member.hits.map((hit) => ({ member, hit })),
+  );
+  const copyMatches = async () => {
+    await copyRowsForExcel(
+      [
+        `${sourceLabel} Member`,
+        `${targetLabel} Match`,
+        `${targetLabel} Protein Name`,
+        `${targetLabel} Search Status`,
+        "Identity (%)",
+        `${sourceLabel} Coverage (%)`,
+        `${targetLabel} Coverage (%)`,
+        "Conserved Detected Peptides",
+        "Mapped Detected Peptides",
+        "E-value",
+        "Bit Score",
+        "Interpretation",
+      ],
+      matchRows.map(({ member, hit }) => [
+        member.accession,
+        hit.targetAccession,
+        hit.targetName || hit.targetDescription || "No description",
+        statusLabel(hit),
+        hit.identity.toFixed(1),
+        hit.queryCoverage.toFixed(1),
+        hit.targetCoverage.toFixed(1),
+        hit.conservedDetectedPeptides,
+        hit.mappedDetectedPeptides,
+        hit.eValue,
+        hit.bitScore,
+        hit.interpretation,
+      ]),
+      `${matchRows.length.toLocaleString()} top-match rows copied for Excel`,
+    );
+  };
   return (
     <section className="space-y-3 rounded-lg border p-4">
-      <div>
-        <h3 className="font-semibold">
-          Top {targetLabel} matches for {group.representativeAccession}
-        </h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          The group contains {group.groupedAccessions.length.toLocaleString()}{" "}
-          accession(s), and {group.members.length.toLocaleString()} member
-          sequence(s) were searched. Detected-peptide counts are mapped
-          separately to each {sourceLabel} member.
-        </p>
-        {group.missingSourceAccessions.length > 0 && (
-          <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-            {group.missingSourceAccessions.length.toLocaleString()} grouped
-            accession(s) were not found in the selected {sourceLabel} FASTA.
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-semibold">
+            Top {targetLabel} matches for {group.representativeAccession}
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The group contains {group.groupedAccessions.length.toLocaleString()}{" "}
+            accession(s), and {group.members.length.toLocaleString()} member
+            sequence(s) were searched. Detected-peptide counts are mapped
+            separately to each {sourceLabel} member.
           </p>
-        )}
+          {group.missingSourceAccessions.length > 0 && (
+            <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+              {group.missingSourceAccessions.length.toLocaleString()} grouped
+              accession(s) were not found in the selected {sourceLabel} FASTA.
+            </p>
+          )}
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!matchRows.length}
+          onClick={() => void copyMatches()}
+        >
+          <ClipboardCopy /> Copy matches for Excel
+        </Button>
       </div>
       <div className="max-h-[38vh] overflow-auto rounded-md border">
         <table className="w-[1440px] table-fixed caption-bottom text-sm">

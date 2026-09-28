@@ -25,6 +25,7 @@ it("generates, filters, sorts, and copies a simplified theoretical digest", asyn
         accession: "LEFT",
         label: "Database A",
         sequence: "PEPTIDEKAPEPTIDEKLEFTK",
+        detectedPeptides: ["PEPTIDEK"],
       }}
       right={{
         accession: "RIGHT",
@@ -73,7 +74,10 @@ it("generates, filters, sorts, and copies a simplified theoretical digest", asyn
   await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
   const copied = writeText.mock.calls[0]![0];
   expect(copied).toContain("Monoisotopic Neutral Mass (Da)");
+  expect(copied).toContain("Detected in Database A");
   expect(copied).toContain("Shared\tPEPTIDEK");
+  expect(copied).toContain("PEPTIDEK\t8\t927.45493");
+  expect(copied).toContain("Yes\tNo");
   expect(copied).toContain("Database A only\tAPEPTIDEK");
   expect(copied).not.toContain("NOVELK");
   expect(copied).toContain("After K/R, except before P");

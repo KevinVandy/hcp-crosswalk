@@ -15,6 +15,11 @@ import type { DesktopApi, UniqueProteinInvestigationResult } from "@shared/ipc";
 afterEach(() => cleanup());
 
 it("runs a New-to-Old batch investigation and displays undetected Old matches", async () => {
+  const writeText = vi.fn(async (_value: string) => undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
   const files = [
     { path: "C:\\new.fasta", name: "new.fasta", size: 100 },
     { path: "C:\\old.fasta", name: "old.fasta", size: 100 },
@@ -122,5 +127,23 @@ it("runs a New-to-Old batch investigation and displays undetected Old matches", 
     "new",
     "C:\\new.fasta",
     "C:\\old.fasta",
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Copy visible table for Excel" }),
+  );
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+  expect(writeText.mock.calls[0]![0]).toContain(
+    "New DB Representative\tNew DB Protein Name\tMembers",
+  );
+  expect(writeText.mock.calls[0]![0]).toContain(
+    "NEW1\tNew unique protein\t1\tOLD_UNDETECTED",
+  );
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Copy matches for Excel" }),
+  );
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+  expect(writeText.mock.calls[1]![0]).toContain(
+    "New DB Member\tOld DB Match\tOld DB Protein Name",
   );
 });

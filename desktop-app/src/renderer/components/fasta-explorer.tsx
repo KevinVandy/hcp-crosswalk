@@ -750,11 +750,13 @@ export function AlignmentView({
             accession: alignment.left.accession,
             sequence: leftFullSequence,
             label: labels[alignment.left.side],
+            detectedPeptides: alignment.left.detectedPeptides,
           }}
           right={{
             accession: alignment.right.accession,
             sequence: rightFullSequence,
             label: labels[alignment.right.side],
+            detectedPeptides: alignment.right.detectedPeptides,
           }}
         />
       )}

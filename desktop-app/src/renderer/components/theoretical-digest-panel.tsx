@@ -46,6 +46,7 @@ type DigestProtein = {
   accession: string;
   sequence: string;
   label: string;
+  detectedPeptides?: string[];
 };
 
 type SortKey =
@@ -75,6 +76,14 @@ function statusOrder(status: TheoreticalDigestStatus) {
 
 function firstPosition(positions: Array<{ start: number; end: number }>) {
   return positions[0]?.start ?? Number.POSITIVE_INFINITY;
+}
+
+function normalizedDetectedPeptides(peptides: string[] | undefined) {
+  return new Set(
+    (peptides ?? [])
+      .map((peptide) => peptide.replace(/[^A-Za-z]/g, "").toUpperCase())
+      .filter(Boolean),
+  );
 }
 
 function SummaryCard({
@@ -147,6 +156,14 @@ export function TheoreticalDigestPanel({
       maximumLength,
       cleaveBeforeProline,
     ],
+  );
+  const leftDetected = useMemo(
+    () => normalizedDetectedPeptides(left.detectedPeptides),
+    [left.detectedPeptides],
+  );
+  const rightDetected = useMemo(
+    () => normalizedDetectedPeptides(right.detectedPeptides),
+    [right.detectedPeptides],
   );
   const visibleRows = useMemo(() => {
     const normalizedSearch = sequenceFilter.trim().toUpperCase();
@@ -222,6 +239,8 @@ export function TheoreticalDigestPanel({
         leftLabel: left.label,
         rightLabel: right.label,
         settings,
+        leftDetectedPeptides: [...leftDetected],
+        rightDetectedPeptides: [...rightDetected],
       }),
     );
     toast.success(
@@ -300,6 +319,9 @@ export function TheoreticalDigestPanel({
               . Zero missed cleavages; no modifications. Length range:{" "}
               {minimumLength}–{maximumLength} aa. Counts below are distinct
               peptide sequences.
+              {leftDetected.size || rightDetected.size
+                ? " Detected columns mark exact unmodified sequence matches to the LC-MS peptide evidence for each protein."
+                : " No project-connected detected-peptide evidence is available for these sequences."}
             </div>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <SummaryCard
@@ -400,6 +422,12 @@ export function TheoreticalDigestPanel({
                         column="right-position"
                       />
                     </TableHead>
+                    <TableHead className="whitespace-normal">
+                      Detected in {left.accession}
+                    </TableHead>
+                    <TableHead className="whitespace-normal">
+                      Detected in {right.accession}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -435,12 +463,26 @@ export function TheoreticalDigestPanel({
                       <TableCell className="font-mono">
                         {positionText(row.rightPositions) || "—"}
                       </TableCell>
+                      <TableCell>
+                        {leftDetected.has(row.sequence) ? (
+                          <Badge variant="default">Detected</Badge>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {rightDetected.has(row.sequence) ? (
+                          <Badge variant="default">Detected</Badge>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
                   {!visibleRows.length && (
                     <TableRow>
                       <TableCell
-                        colSpan={6}
+                        colSpan={8}
                         className="py-8 text-center text-muted-foreground"
                       >
                         No theoretical peptides match the active filters.

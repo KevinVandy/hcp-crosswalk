@@ -195,6 +195,8 @@ export function theoreticalDigestTsv(input: {
   leftLabel: string;
   rightLabel: string;
   settings: TrypticDigestSettings;
+  leftDetectedPeptides?: string[];
+  rightDetectedPeptides?: string[];
 }) {
   const cleavageRule = input.settings.cleaveBeforeProline
     ? "After K/R, including before P"
@@ -208,6 +210,8 @@ export function theoreticalDigestTsv(input: {
     `${input.leftLabel} Position(s)`,
     `${input.rightLabel} Accession`,
     `${input.rightLabel} Position(s)`,
+    `Detected in ${input.leftLabel}`,
+    `Detected in ${input.rightLabel}`,
     "Cleavage Rule",
     "Minimum Length",
     "Maximum Length",
@@ -218,6 +222,8 @@ export function theoreticalDigestTsv(input: {
       : status === "left-only"
         ? `${input.leftLabel} only`
         : `${input.rightLabel} only`;
+  const leftDetected = new Set(input.leftDetectedPeptides ?? []);
+  const rightDetected = new Set(input.rightDetectedPeptides ?? []);
   return [
     headings.join("\t"),
     ...input.rows.map((row) =>
@@ -231,6 +237,8 @@ export function theoreticalDigestTsv(input: {
         positionsText(row.leftPositions),
         row.rightPositions.length ? input.rightAccession : "",
         positionsText(row.rightPositions),
+        leftDetected.has(row.sequence) ? "Yes" : "No",
+        rightDetected.has(row.sequence) ? "Yes" : "No",
         cleavageRule,
         input.settings.minimumLength,
         input.settings.maximumLength,
