@@ -257,9 +257,9 @@ export function UniqueProteinInvestigationDialog({
         "Members",
         `Best ${targetLabel} Accession`,
         `${targetLabel} Search Status`,
-        "Identity (%)",
-        `${sourceLabel} Coverage (%)`,
-        `${targetLabel} Coverage (%)`,
+        "Batch-screening Identity (%)",
+        `Batch-screening ${sourceLabel} Coverage (%)`,
+        `Batch-screening ${targetLabel} Coverage (%)`,
         "Conserved Detected Peptides",
         "Mapped Detected Peptides",
         "Interpretation",
@@ -394,6 +394,21 @@ export function UniqueProteinInvestigationDialog({
                   do not change unique status or reconciliation decisions.
                 </AlertDescription>
               </Alert>
+              <Alert>
+                <Dna />
+                <AlertTitle>
+                  Why table and inspected alignment metrics can differ
+                </AlertTitle>
+                <AlertDescription>
+                  Identity and coverage in the tables are from the fast batch
+                  database screen using standard BLASTP and its strongest HSP.
+                  Inspecting a match reruns only that pair with Sensitive BLAST
+                  and may select a different non-overlapping HSP chain. The
+                  inspected alignment therefore has its own identity and
+                  directional coverage values. Both analyses are read-only and
+                  neither changes reconciliation.
+                </AlertDescription>
+              </Alert>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="relative w-full max-w-xl">
                   <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -442,13 +457,13 @@ export function UniqueProteinInvestigationDialog({
                         {targetLabel} search status
                       </TableHead>
                       <TableHead className="w-24 text-right">
-                        Identity
+                        Batch identity
                       </TableHead>
                       <TableHead className="w-28 text-right">
-                        {sourceLabel} coverage
+                        Batch {sourceLabel} coverage
                       </TableHead>
                       <TableHead className="w-28 text-right">
-                        {targetLabel} coverage
+                        Batch {targetLabel} coverage
                       </TableHead>
                       <TableHead className="w-40 whitespace-normal text-right leading-tight">
                         Peptides conserved
@@ -796,13 +811,13 @@ function ReferenceInvestigationPanel({
                       </TableHead>
                       <TableHead className="w-80">Protein name</TableHead>
                       <TableHead className="w-24 text-right">
-                        Identity
+                        Batch identity
                       </TableHead>
                       <TableHead className="w-28 whitespace-normal text-right leading-tight">
-                        Query coverage
+                        Batch query coverage
                       </TableHead>
                       <TableHead className="w-32 whitespace-normal text-right leading-tight">
-                        {effectiveReferenceLabel} coverage
+                        Batch {effectiveReferenceLabel} coverage
                       </TableHead>
                       <TableHead className="w-28 text-right">E-value</TableHead>
                       <TableHead className="w-32">Alignment</TableHead>
@@ -904,9 +919,9 @@ function GroupMatches({
         `${targetLabel} Match`,
         `${targetLabel} Protein Name`,
         `${targetLabel} Search Status`,
-        "Identity (%)",
-        `${sourceLabel} Coverage (%)`,
-        `${targetLabel} Coverage (%)`,
+        "Batch-screening Identity (%)",
+        `Batch-screening ${sourceLabel} Coverage (%)`,
+        `Batch-screening ${targetLabel} Coverage (%)`,
         "Conserved Detected Peptides",
         "Mapped Detected Peptides",
         "E-value",
@@ -970,12 +985,14 @@ function GroupMatches({
               <TableHead className="w-52">
                 {targetLabel} search status
               </TableHead>
-              <TableHead className="w-24 text-right">Identity</TableHead>
-              <TableHead className="w-28 text-right">
-                {sourceLabel} coverage
+              <TableHead className="w-24 whitespace-normal text-right leading-tight">
+                Batch identity
               </TableHead>
-              <TableHead className="w-28 text-right">
-                {targetLabel} coverage
+              <TableHead className="w-28 whitespace-normal text-right leading-tight">
+                Batch {sourceLabel} coverage
+              </TableHead>
+              <TableHead className="w-28 whitespace-normal text-right leading-tight">
+                Batch {targetLabel} coverage
               </TableHead>
               <TableHead className="w-36 whitespace-normal text-right leading-tight">
                 Conserved peptides

@@ -11,11 +11,21 @@ import {
   alignUniqueProteinReference,
   alignUniqueProteinInvestigation,
   closeUniqueProteinInvestigation,
+  residueIntervalCoverage,
   runUniqueProteinInvestigation,
   searchUniqueProteinReference,
 } from "./unique-protein-investigation";
 
 const temporaryDirectories: string[] = [];
+
+describe("residueIntervalCoverage", () => {
+  it("uses residue coordinates and never reports more than 100 percent", () => {
+    expect(residueIntervalCoverage(1, 300, 299)).toBe(100);
+    expect(residueIntervalCoverage(51, 100, 200)).toBe(25);
+    expect(residueIntervalCoverage(100, 51, 200)).toBe(25);
+    expect(residueIntervalCoverage(1, 10, 0)).toBe(0);
+  });
+});
 
 afterEach(async () => {
   await Promise.all(

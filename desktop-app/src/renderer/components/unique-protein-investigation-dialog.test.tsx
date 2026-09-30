@@ -118,6 +118,10 @@ it("runs a New-to-Old batch investigation and displays undetected Old matches", 
     0,
   );
   expect(screen.getAllByText("Not detected").length).toBeGreaterThan(0);
+  expect(
+    screen.getByText("Why table and inspected alignment metrics can differ"),
+  ).toBeTruthy();
+  expect(screen.getAllByText("Batch identity").length).toBeGreaterThan(0);
   expect(screen.getAllByText("New unique protein").length).toBeGreaterThan(0);
   expect(
     screen.getByText(/all mapped New detected peptides are conserved/),
@@ -146,4 +150,5 @@ it("runs a New-to-Old batch investigation and displays undetected Old matches", 
   expect(writeText.mock.calls[1]![0]).toContain(
     "New DB Member\tOld DB Match\tOld DB Protein Name",
   );
+  expect(writeText.mock.calls[1]![0]).toContain("Batch-screening Identity (%)");
 });

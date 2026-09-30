@@ -180,6 +180,12 @@ The unique-protein investigation summary and each expanded **Top matches** table
 
 The theoretical tryptic digest table now identifies exact unmodified sequence matches to detected LC-MS peptides independently for both aligned proteins, and includes those indicators in copied digest data. This is an annotation of existing project evidence only; it does not change digestion, alignment, uniqueness, or reconciliation. The investigation dialog opens at nearly the full available monitor width, supports a standard/maximum-width control, and retains horizontal resizing for intermediate widths. Existing project files require no migration.
 
+### v0.7.15 Unique-investigation coverage correction and metric provenance
+
+Unique-protein and optional reference-proteome batch investigations now calculate directional coverage from the actual query and subject residue-coordinate intervals in the retained BLAST HSP. Earlier versions calculated target coverage from the gapped alignment-column count; insertions could therefore produce an impossible value slightly above 100%. Both directional coverage values are now bounded by the biological sequence lengths and cannot exceed 100%.
+
+Investigation tables and copied Excel-ready text now explicitly label identity and coverage as **batch-screening** metrics. The screen explains that these values come from the fast standard-BLASTP database screen and its strongest HSP, whereas **Inspect** deliberately reruns the selected pair using Sensitive BLAST with BLOSUM45, word size 2, Smith–Waterman traceback, and a deterministic non-overlapping HSP chain. Because the search settings and HSP selection differ, inspected identity and coverage can legitimately differ from the batch table. This correction changes only temporary investigation calculations and labeling; saved projects, reconciliation decisions, protein groups, exclusions, and report counts remain unchanged.
+
 Search-result accessions and names are selectable and have direct copy controls. The details dialog provides the original complete FASTA header and full sequence with Copy accession, Copy name, Copy sequence, and Copy FASTA actions. Analysts can select up to 200 results and copy accessions, names, or complete FASTA entries in bulk; a two-protein comparison tray also provides Copy both FASTA.
 
 ## Input normalization

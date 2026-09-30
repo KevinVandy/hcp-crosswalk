@@ -80,6 +80,22 @@ const batchBlastParameters = {
   maxHsps: 1,
 } as const;
 
+export function residueIntervalCoverage(
+  start: number,
+  end: number,
+  sequenceLength: number,
+) {
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    !Number.isFinite(sequenceLength) ||
+    sequenceLength <= 0
+  )
+    return 0;
+  const coveredResidues = Math.abs(end - start) + 1;
+  return Math.min(100, (coveredResidues / sequenceLength) * 100);
+}
+
 function representativeAccession(protein: ProteinGroup) {
   const value =
     protein.sourceGrouping?.representativeAccession ??
@@ -420,7 +436,7 @@ export async function runUniqueProteinInvestigation(input: {
         "-num_threads",
         "4",
         "-outfmt",
-        "6 qseqid sseqid pident qcovs length qlen slen evalue bitscore",
+        "6 qseqid sseqid pident qstart qend qlen sstart send slen evalue bitscore",
         "-out",
         outputPath,
       ],
@@ -454,8 +470,6 @@ export async function runUniqueProteinInvestigation(input: {
         originalTargets,
       );
       const includedGroup = includedTargets.get(targetProtein.accession);
-      const alignedLength = Number(fields[4]);
-      const targetLength = Number(fields[6]);
       const hit: UniqueInvestigationHit = {
         queryAccession: query.member.fastaProtein.accession,
         targetAccession: targetProtein.accession,
@@ -466,11 +480,18 @@ export async function runUniqueProteinInvestigation(input: {
         targetStatus: status,
         targetProteinGroupAccessions: includedGroup?.accessions ?? [],
         identity: Number(fields[2]),
-        queryCoverage: Number(fields[3]),
-        targetCoverage:
-          targetLength > 0 ? (alignedLength / targetLength) * 100 : 0,
-        eValue: Number(fields[7]),
-        bitScore: Number(fields[8]),
+        queryCoverage: residueIntervalCoverage(
+          Number(fields[3]),
+          Number(fields[4]),
+          Number(fields[5]),
+        ),
+        targetCoverage: residueIntervalCoverage(
+          Number(fields[6]),
+          Number(fields[7]),
+          Number(fields[8]),
+        ),
+        eValue: Number(fields[9]),
+        bitScore: Number(fields[10]),
         mappedDetectedPeptides: mapped.length,
         conservedDetectedPeptides: conserved,
         querySpecificDetectedPeptides: mapped.length - conserved,
@@ -696,7 +717,7 @@ export async function searchUniqueProteinReference(input: {
         "-num_threads",
         "4",
         "-outfmt",
-        "6 qseqid sseqid pident qcovs length qlen slen evalue bitscore",
+        "6 qseqid sseqid pident qstart qend qlen sstart send slen evalue bitscore",
         "-out",
         outputPath,
       ],
@@ -715,8 +736,6 @@ export async function searchUniqueProteinReference(input: {
         entries.some((entry) => entry.referenceAccession === target.accession)
       )
         continue;
-      const alignedLength = Number(fields[4]);
-      const targetLength = Number(fields[6]);
       entries.push({
         queryOrigin: query.origin,
         queryAccession: query.protein.accession,
@@ -726,11 +745,18 @@ export async function searchUniqueProteinReference(input: {
         referenceDescription: target.description,
         referenceLength: target.sequence.length,
         identity: Number(fields[2]),
-        queryCoverage: Number(fields[3]),
-        referenceCoverage:
-          targetLength > 0 ? (alignedLength / targetLength) * 100 : 0,
-        eValue: Number(fields[7]),
-        bitScore: Number(fields[8]),
+        queryCoverage: residueIntervalCoverage(
+          Number(fields[3]),
+          Number(fields[4]),
+          Number(fields[5]),
+        ),
+        referenceCoverage: residueIntervalCoverage(
+          Number(fields[6]),
+          Number(fields[7]),
+          Number(fields[8]),
+        ),
+        eValue: Number(fields[9]),
+        bitScore: Number(fields[10]),
       });
       entries.sort((left, right) => right.bitScore - left.bitScore);
       hitsByQuery.set(key, entries.slice(0, 5));
