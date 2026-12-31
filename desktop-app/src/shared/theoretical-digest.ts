@@ -28,6 +28,7 @@ export type TrypticDigestSettings = {
   minimumLength: number;
   maximumLength: number;
   cleaveBeforeProline: boolean;
+  maximumMissedCleavages?: number;
 };
 
 export type TrypticPeptideOccurrence = {
@@ -92,7 +93,9 @@ export function theoreticalTrypsinDigest(
   const sequence = rawSequence.replace(/\s+/g, "").toUpperCase();
   if (!sequence) return [];
   const unfiltered: TrypticPeptideOccurrence[] = [];
-  let startIndex = 0;
+  // Each retained start adds one possible span ending at the next cut.
+  // With zero missed cleavages only the latest start is retained.
+  const starts = [0];
   for (let index = 0; index < sequence.length; index += 1) {
     const residue = sequence[index]!;
     const nextResidue = sequence[index + 1];
@@ -100,8 +103,8 @@ export function theoreticalTrypsinDigest(
       (residue === "K" || residue === "R") &&
       (settings.cleaveBeforeProline || nextResidue !== "P");
     if (!cleaves && index !== sequence.length - 1) continue;
-    const peptideSequence = sequence.slice(startIndex, index + 1);
-    if (peptideSequence) {
+    for (const startIndex of starts) {
+      const peptideSequence = sequence.slice(startIndex, index + 1);
       const mass = monoisotopicNeutralMass(peptideSequence);
       unfiltered.push({
         sequence: peptideSequence,
@@ -112,7 +115,9 @@ export function theoreticalTrypsinDigest(
         unsupportedResidues: mass.unsupportedResidues,
       });
     }
-    startIndex = index + 1;
+    starts.push(index + 1);
+    if (starts.length > 1 + (settings.maximumMissedCleavages ?? 0))
+      starts.shift();
   }
   return unfiltered.filter(
     (peptide) =>

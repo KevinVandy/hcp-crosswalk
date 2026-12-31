@@ -118,6 +118,122 @@ it("loads and searches two FASTA files in standalone mode", async () => {
   expect(screen.getByText(/AND is evaluated before OR/)).toBeTruthy();
 });
 
+it("updates shared peptide positions, filters and restores BLAST order without another search", async () => {
+  const source = {
+    side: "old",
+    accession: "SOURCE",
+    name: "Query",
+    identifier: "SOURCE",
+    description: "Query",
+    length: 16,
+    detected: false,
+    detectedPeptides: [],
+    sequence: "AAAAKAAAAKCCCCCR",
+  };
+  const hits = [
+    {
+      ...source,
+      side: "new",
+      accession: "Z1",
+      name: "First",
+      detected: true,
+      detectedPeptides: ["OTHER"],
+      sequence: "AAAAKAAAAK",
+      similarity: { identity: 99, queryCoverage: 60 },
+    },
+    {
+      ...source,
+      side: "new",
+      accession: "A2",
+      name: "Second",
+      similarity: { identity: 80, queryCoverage: 95 },
+    },
+  ];
+  const api = {
+    selectInputFile: vi.fn(async () => ({
+      path: "input.fasta",
+      name: "input.fasta",
+      size: 100,
+    })),
+    loadFastaExplorer: vi.fn(async () => ({
+      id: "test",
+      labels: { old: "Old", new: "New" },
+      oldEntries: 1,
+      newEntries: 2,
+      projectConnected: true,
+    })),
+    searchFastaExplorer: vi.fn(async () => ({
+      entries: [source],
+      total: 1,
+      offset: 0,
+    })),
+    findFastaSimilar: vi.fn(async () => hits),
+    getFastaExplorerDetails: vi.fn(async () => [source, ...hits]),
+    closeFastaExplorer: vi.fn(),
+  };
+  Object.defineProperty(window, "hcpCrosswalk", {
+    configurable: true,
+    value: api,
+  });
+  render(<FastaExplorer comparisonId="project" />);
+  const click = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const order = () =>
+    screen
+      .getAllByLabelText(/^Copy accession /)
+      .map((element) => element.getAttribute("aria-label"));
+  fireEvent.click(screen.getByRole("button", { name: /Database A FASTA/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Database B FASTA/ }));
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: "Load FASTA files" })
+        .hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  click("Load FASTA files");
+  await screen.findByText("Project-connected explorer");
+  click("Search both");
+  await screen.findByText("SOURCE");
+  click("Similar");
+  await screen.findByText("Z1");
+  expect(screen.getByText(/Detected · 1 peptide/)).toBeTruthy();
+  click("1 shared theoretical peptides for Z1");
+  expect(await screen.findByText("AAAAK")).toBeTruthy();
+  expect(screen.getAllByText("1–5, 6–10")).toHaveLength(2);
+  click("Close");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  click("Shared theoretical peptides");
+  expect(order()).toEqual(["Copy accession A2", "Copy accession Z1"]);
+  click("Restore BLAST ranking");
+  expect(order()).toEqual(["Copy accession Z1", "Copy accession A2"]);
+  change("Minimum aa", "6");
+  expect(
+    screen.getByLabelText("0 shared theoretical peptides for Z1"),
+  ).toBeTruthy();
+  change("Min Shared theoretical peptides", "1");
+  click("Apply filters");
+  expect(order()).toEqual(["Copy accession A2"]);
+  change("Maximum aa", "5");
+  expect(screen.getByText(/Enter whole lengths/)).toBeTruthy();
+  change("Minimum aa", "5");
+  click("Reset filters");
+  expect(
+    screen.getByLabelText("1 shared theoretical peptides for A2"),
+  ).toBeTruthy();
+  click("Reset digest");
+  expect(
+    screen.getByLabelText("2 shared theoretical peptides for A2"),
+  ).toBeTruthy();
+  fireEvent.click(screen.getAllByRole("button", { name: "Compare" })[0]);
+  expect(screen.getByText("Copy both FASTA")).toBeTruthy();
+  expect(api.findFastaSimilar).toHaveBeenCalledOnce();
+  expect(api.getFastaExplorerDetails).toHaveBeenCalledOnce();
+  expect(api.searchFastaExplorer).toHaveBeenCalledOnce();
+}, 30000);
+
 it("labels and exports a publication-quality FASTA alignment", async () => {
   const entry = (side: "old" | "new", accession: string) => ({
     side,

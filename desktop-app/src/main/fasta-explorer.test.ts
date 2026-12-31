@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ComparisonProject } from "../shared/domain";
+import { similarDefaults, similarRows } from "../shared/fasta-results";
 import {
   alignFastaExplorer,
   closeFastaExplorerSession,
@@ -43,6 +44,31 @@ async function fastaFiles() {
 }
 
 describe("FASTA Explorer", () => {
+  it("filters and sorts all matching FASTA records before slicing a page", async () => {
+    const files = await fastaFiles();
+    const session = await createFastaExplorerSession(files);
+    const results = searchFastaExplorer({
+      sessionId: session.id,
+      query: "",
+      field: "all-text",
+      side: "both",
+      limit: 1,
+      view: {
+        filters: {
+          database: "old",
+          name: "GROWTH",
+          accession: "ol",
+          lengthMin: "10",
+          lengthMax: "10",
+        },
+        sort: { field: "accession", descending: true },
+      },
+    });
+    expect(results.total).toBe(2);
+    expect(results.entries.map((entry) => entry.accession)).toEqual(["OLD3"]);
+    closeFastaExplorerSession(session.id);
+  });
+
   it("searches two FASTA files without a reconciliation project", async () => {
     const files = await fastaFiles();
     const session = await createFastaExplorerSession(files);
@@ -163,6 +189,48 @@ describe("FASTA Explorer", () => {
 const realOldFasta = process.env.HCP_EXPLORER_OLD_FASTA;
 const realNewFasta = process.env.HCP_EXPLORER_NEW_FASTA;
 const realBlastDirectory = process.env.HCP_CROSSWALK_BLAST_BIN_DIR;
+
+// Opt in only with the reference UniProt pair used to establish these counts.
+it.skipIf(
+  !realOldFasta ||
+    !realNewFasta ||
+    process.env.HCP_EXPLORER_VALIDATE_COUNTS !== "1",
+)(
+  "reproduces the four UniProt shared-peptide benchmarks from full FASTA records",
+  async () => {
+    const session = await createFastaExplorerSession({
+      oldPath: realOldFasta!,
+      newPath: realNewFasta!,
+    });
+    try {
+      for (const [source, target, expected] of [
+        ["G3INC5", "G3INC5", 18],
+        ["G3I474", "A4URF0", 2],
+        ["G3IA12", "A0A8C2MC57", 7],
+        ["G3IA12", "A0A3L7H5L6", 4],
+      ] as const) {
+        const [query, hit] = getFastaExplorerDetails({
+          sessionId: session.id,
+          entries: [
+            { side: "old", accession: source },
+            { side: "new", accession: target },
+          ],
+        });
+        const [row] = similarRows(
+          query.sequence,
+          [hit],
+          [hit.sequence],
+          similarDefaults,
+        );
+        expect(row.count, source + " vs " + target).toBe(expected);
+        expect(row.shared).toHaveLength(expected);
+      }
+    } finally {
+      closeFastaExplorerSession(session.id);
+    }
+  },
+  30000,
+);
 
 describe.skipIf(!realOldFasta || !realNewFasta || !realBlastDirectory)(
   "FASTA Explorer real-file integration",

@@ -12,6 +12,7 @@ import type {
   StoredComparisonSummary,
 } from "./domain";
 import type { AlignmentQualityWarning } from "./alignment-quality";
+import type { ResultView } from "./fasta-results";
 
 export type WorkbookSelection = {
   path: string;
@@ -139,6 +140,7 @@ export type FastaExplorerSearchResponse = {
 export type FastaExplorerSearchField =
   "all-text" | "accession" | "identifier" | "name" | "header" | "sequence";
 export type FastaExplorerSearchRequest = {
+  view?: ResultView;
   query: string;
   side: "old" | "new" | "both";
   field: FastaExplorerSearchField;

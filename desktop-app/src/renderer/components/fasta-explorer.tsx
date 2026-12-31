@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
   ClipboardCopy,
   Dna,
   Download,
   FileUp,
   GitCompareArrows,
-  Eye,
   LoaderCircle,
   Search,
   X,
@@ -27,7 +23,8 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
+import { FastaResultsTable } from "./fasta-results-table";
+import type { ResultView } from "@shared/fasta-results";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +45,7 @@ import type {
   FastaExplorerDetail,
   FastaExplorerEntry,
   FastaExplorerSearchField,
+  FastaExplorerSearchRequest,
   FastaExplorerSession,
   WorkbookSelection,
 } from "@shared/ipc";
@@ -61,10 +59,11 @@ import { buildAlignmentFigureSvg } from "@/lib/alignment-svg";
 import type { ProteinGroup } from "@/lib/domain";
 import { TheoreticalDigestPanel } from "@/components/theoretical-digest-panel";
 
-type Selection = Pick<
-  FastaExplorerEntry,
-  "side" | "accession" | "name" | "detected"
->;
+type Selection = Pick<FastaExplorerEntry, "side" | "accession">;
+
+function entryKey({ side, accession }: Selection): Selection {
+  return { side, accession };
+}
 
 async function copyText(value: string, label: string) {
   await navigator.clipboard.writeText(value);
@@ -95,113 +94,6 @@ function FastaFileCard({
           : "Choose .fasta, .fa, or .faa"}
       </span>
     </button>
-  );
-}
-
-function EntryRow({
-  entry,
-  selected,
-  onSelect,
-  onSimilar,
-  busy,
-  labels,
-  copySelected,
-  onToggleCopy,
-  onDetails,
-}: {
-  entry: FastaExplorerEntry;
-  selected: boolean;
-  onSelect: () => void;
-  onSimilar: () => void;
-  busy: boolean;
-  labels: { old: string; new: string };
-  copySelected: boolean;
-  onToggleCopy: () => void;
-  onDetails: () => void;
-}) {
-  return (
-    <div className="grid grid-cols-[auto_minmax(7rem,0.7fr)_minmax(12rem,2fr)_auto] items-start gap-3 border-b px-3 py-2.5 text-xs last:border-b-0">
-      <Checkbox
-        className="mt-0.5"
-        checked={copySelected}
-        onCheckedChange={onToggleCopy}
-        aria-label={`Select ${entry.accession} for copying`}
-      />
-      <div>
-        <div className="flex items-center gap-1">
-          <p className="select-text font-mono font-semibold">
-            {entry.accession}
-          </p>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Copy accession ${entry.accession}`}
-            onClick={() => void copyText(entry.accession, "Accession")}
-          >
-            <ClipboardCopy />
-          </Button>
-        </div>
-        <p className="mt-1 text-muted-foreground">
-          {entry.length.toLocaleString()} aa
-        </p>
-      </div>
-      <div className="min-w-0">
-        <div className="flex items-start gap-1">
-          <p className="select-text font-medium">
-            {entry.name || entry.identifier}
-          </p>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Copy protein name ${entry.accession}`}
-            onClick={() =>
-              void copyText(entry.name || entry.identifier, "Protein name")
-            }
-          >
-            <ClipboardCopy />
-          </Button>
-        </div>
-        <p className="mt-1 line-clamp-2 text-muted-foreground">
-          {entry.description}
-        </p>
-        <div className="mt-1.5 flex gap-1.5">
-          <Badge variant="outline">{labels[entry.side]}</Badge>
-          {entry.detected && (
-            <Badge className="bg-emerald-700 text-white">
-              Detected · {entry.detectedPeptides.length} peptides
-            </Badge>
-          )}
-          {entry.similarity && (
-            <>
-              <Badge variant="secondary">
-                {entry.similarity.identity.toFixed(1)}% identity
-              </Badge>
-              <Badge variant="outline">
-                {entry.similarity.queryCoverage.toFixed(1)}% query coverage
-              </Badge>
-            </>
-          )}
-        </div>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Button size="sm" variant="ghost" onClick={onDetails}>
-          <Eye /> Details
-        </Button>
-        <Button
-          size="sm"
-          variant={selected ? "default" : "outline"}
-          onClick={onSelect}
-        >
-          {selected ? <Check /> : <GitCompareArrows />}{" "}
-          {selected ? "Selected" : "Compare"}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={onSimilar}>
-          Similar
-        </Button>
-      </div>
-    </div>
   );
 }
 
@@ -781,6 +673,13 @@ export function FastaExplorer({
   const [results, setResults] = useState<FastaExplorerEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [submitted, setSubmitted] = useState<FastaExplorerSearchRequest>();
+  const [similarity, setSimilarity] = useState<{
+    query: FastaExplorerDetail;
+    sequences: string[];
+  }>();
+  const [view, setView] = useState<ResultView>({});
+  const [resultId, setResultId] = useState(0);
   const [selected, setSelected] = useState<Selection[]>([]);
   const [copySelection, setCopySelection] = useState<Selection[]>([]);
   const [detail, setDetail] = useState<FastaExplorerDetail>();
@@ -836,6 +735,10 @@ export function FastaExplorer({
       );
       setSession(loaded);
       setResults([]);
+      setSubmitted(undefined);
+      setSimilarity(undefined);
+      setView({});
+      setOffset(0);
       setTotal(0);
       setSelected([]);
       setCopySelection([]);
@@ -854,33 +757,48 @@ export function FastaExplorer({
     }
   };
 
-  const search = async (nextOffset = 0) => {
+  const search = async (
+    request: FastaExplorerSearchRequest,
+    nextView: ResultView,
+    nextOffset = 0,
+    fresh = false,
+  ) => {
     if (!session) return;
     setLoading(true);
     try {
       const response = await window.hcpCrosswalk.searchFastaExplorer(
         session.id,
         {
-          query,
-          side: searchSide,
-          field: searchField,
+          ...request,
+          view: nextView,
           offset: nextOffset,
           limit: 100,
         },
       );
+      setSubmitted(request);
+      setView(nextView);
+      setSimilarity(undefined);
       setResults(response.entries);
       setTotal(response.total);
       setOffset(response.offset);
       setStatus(
-        `${response.total.toLocaleString()} matching entries · Boolean query · ${searchField} · ${searchSide === "both" ? "both databases" : session.labels[searchSide]}.`,
+        `${response.total.toLocaleString()} matching entries · Boolean query · ${request.field} · ${request.side === "both" ? "both databases" : session.labels[request.side]}.`,
       );
-      setCopySelection([]);
+      if (fresh) {
+        setCopySelection([]);
+        setResultId((id) => id + 1);
+      }
       setAlignment(undefined);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Search failed");
     } finally {
       setLoading(false);
     }
+  };
+
+  const changeView = (next: ResultView) => {
+    if (submitted) void search(submitted, next);
+    else setView(next);
   };
 
   const toggleSelection = (entry: FastaExplorerEntry) => {
@@ -894,7 +812,7 @@ export function FastaExplorer({
           (item) =>
             item.side !== entry.side || item.accession !== entry.accession,
         );
-      return [...current.slice(-1), entry];
+      return [...current.slice(-1), entryKey(entry)];
     });
   };
 
@@ -909,7 +827,7 @@ export function FastaExplorer({
             (item) =>
               item.side !== entry.side || item.accession !== entry.accession,
           )
-        : [...current, entry];
+        : [...current, entryKey(entry)];
     });
   };
 
@@ -918,7 +836,7 @@ export function FastaExplorer({
     try {
       const [loaded] = await window.hcpCrosswalk.getFastaExplorerDetails(
         session.id,
-        [entry],
+        [entryKey(entry)],
       );
       setDetail(loaded);
     } catch (error) {
@@ -936,10 +854,16 @@ export function FastaExplorer({
   ) => {
     if (!session || !entries.length) return;
     try {
-      const details = await window.hcpCrosswalk.getFastaExplorerDetails(
-        session.id,
-        entries,
-      );
+      // Selections can span pages. The details service accepts 200 at a time.
+      const details: FastaExplorerDetail[] = [];
+      for (let start = 0; start < entries.length; start += 200) {
+        details.push(
+          ...(await window.hcpCrosswalk.getFastaExplorerDetails(
+            session.id,
+            entries.slice(start, start + 200),
+          )),
+        );
+      }
       const value =
         format === "accessions"
           ? details.map((entry) => entry.accession).join("\n")
@@ -984,17 +908,30 @@ export function FastaExplorer({
     try {
       const matches = await window.hcpCrosswalk.findFastaSimilar(
         session.id,
-        entry,
+        entryKey(entry),
         targetSide,
         25,
       );
+      const [source, ...targets] =
+        await window.hcpCrosswalk.getFastaExplorerDetails(
+          session.id,
+          [entry, ...matches].map(entryKey),
+        );
+      setSimilarity({
+        query: source,
+        sequences: targets.map((target) => target.sequence),
+      });
+      setResultId((id) => id + 1);
+      setView({});
+      setSubmitted(undefined);
+      setCopySelection([]);
       setResults(matches);
       setTotal(matches.length);
       setOffset(0);
       setStatus(
         `Top sequence matches for ${entry.accession} in the ${session.labels[targetSide]} FASTA.`,
       );
-      setSelected([entry]);
+      setSelected([entryKey(entry)]);
       setAlignment(undefined);
     } catch (error) {
       toast.error(
@@ -1152,7 +1089,17 @@ export function FastaExplorer({
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </label>
-                <Button disabled={loading} onClick={() => void search(0)}>
+                <Button
+                  disabled={loading}
+                  onClick={() =>
+                    void search(
+                      { query, side: searchSide, field: searchField },
+                      {},
+                      0,
+                      true,
+                    )
+                  }
+                >
                   {loading ? (
                     <LoaderCircle className="animate-spin" />
                   ) : (
@@ -1259,72 +1206,53 @@ export function FastaExplorer({
             </Card>
           )}
 
-          {alignment ? (
-            <AlignmentView alignment={alignment} labels={session.labels} />
-          ) : (
+          {alignment && (
+            <>
+              <Button variant="outline" onClick={() => setAlignment(undefined)}>
+                Back to results
+              </Button>
+              <AlignmentView alignment={alignment} labels={session.labels} />
+            </>
+          )}
+          <div className="min-w-0" hidden={Boolean(alignment)}>
             <Card>
               <CardHeader>
                 <CardTitle>FASTA search results</CardTitle>
                 <CardDescription>{status}</CardDescription>
               </CardHeader>
               <CardContent className="p-0">
-                {results.map((entry) => (
-                  <EntryRow
-                    key={`${entry.side}:${entry.accession}`}
-                    entry={entry}
-                    selected={selected.some(
-                      (item) =>
-                        item.side === entry.side &&
-                        item.accession === entry.accession,
-                    )}
-                    onSelect={() => toggleSelection(entry)}
-                    onSimilar={() => void similar(entry)}
-                    busy={loading}
+                {submitted || similarity ? (
+                  <FastaResultsTable
+                    key={session.id}
+                    resultId={resultId}
+                    entries={results}
+                    similarity={similarity}
                     labels={session.labels}
-                    copySelected={copySelection.some(
-                      (item) =>
-                        item.side === entry.side &&
-                        item.accession === entry.accession,
-                    )}
-                    onToggleCopy={() => toggleCopySelection(entry)}
-                    onDetails={() => void loadDetails(entry)}
+                    view={view}
+                    onView={changeView}
+                    busy={loading}
+                    total={total}
+                    offset={offset}
+                    onPage={(next) =>
+                      submitted && void search(submitted, view, next)
+                    }
+                    selected={selected}
+                    copySelection={copySelection}
+                    onSelect={toggleSelection}
+                    onToggleCopy={toggleCopySelection}
+                    onSimilar={similar}
+                    onDetails={loadDetails}
+                    copyText={copyText}
                   />
-                ))}
-                {!results.length && (
+                ) : (
                   <p className="p-6 text-sm text-muted-foreground">
                     Enter an accession or header keyword. An empty search lists
                     all entries, 100 at a time.
                   </p>
                 )}
               </CardContent>
-              {total > 100 && (
-                <div className="flex items-center justify-between border-t p-3 text-xs text-muted-foreground">
-                  <span>
-                    {offset + 1}–{Math.min(offset + 100, total)} of{" "}
-                    {total.toLocaleString()}
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={offset === 0 || loading}
-                      onClick={() => void search(Math.max(0, offset - 100))}
-                    >
-                      <ArrowLeft /> Previous
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={offset + 100 >= total || loading}
-                      onClick={() => void search(offset + 100)}
-                    >
-                      Next <ArrowRight />
-                    </Button>
-                  </div>
-                </div>
-              )}
             </Card>
-          )}
+          </div>
         </>
       )}
       <FastaDetailDialog

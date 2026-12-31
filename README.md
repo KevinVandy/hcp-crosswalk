@@ -93,6 +93,14 @@ Those commands are monorepo-root scripts. From inside `desktop-app/`, use either
 
 ## FASTA Explorer (v0.7.0)
 
+### Searching and comparing results
+
+Click a column heading to sort, then click again to reverse the order. Use **Apply filters** to combine accession or protein name text, database, and inclusive minimum and maximum lengths. Filters and sorting cover all matching records before pagination. Enter the same minimum and maximum for an exact value. **Reset filters** clears the filters independently of sorting.
+
+**Similar** shows the original BLAST rank and adds identity, query coverage, and shared theoretical tryptic peptide columns. Percentage filters use the displayed precision. **Restore BLAST ranking** returns the remaining hits to their original order. **Back to results** returns from an alignment without repeating the search.
+
+The clickable peptide count compares both complete FASTA sequences, including residues outside aligned regions. Its defaults are 5–30 amino acids inclusive, zero missed cleavages, cleavage after K/R except immediately before P, and one count per distinct exact sequence. Click a count to see all positions in both proteins (1-based, inclusive). You can change both length limits, allow up to one or two missed cleavages, enable cleavage before P, or count matched occurrences. In that mode each exact sequence contributes the smaller of its two occurrence counts. Changes recalculate the displayed hits locally without another BLAST search. These predictions are independent of the detected-peptide badges and do not affect reconciliation, reports, or the alignment digest's 6–30 default.
+
 FASTA Explorer is a read-only database investigation module with two workflows:
 
 - **Standalone theoretical FASTA Compare:** open FASTA Explorer and load any Old and New protein FASTA files. No LC-MS result files or reconciliation project are required. Search both databases by accession, identifier, protein name, or any FASTA-header text; page through matching entries; find similar sequences in the opposite database; place any two proteins in the comparison tray; and run a pairwise alignment.

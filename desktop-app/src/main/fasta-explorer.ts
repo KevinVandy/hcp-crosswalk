@@ -10,10 +10,11 @@ import type {
   FastaExplorerDetail,
   FastaExplorerEntry,
   FastaExplorerSearchResponse,
-  FastaExplorerSearchField,
+  FastaExplorerSearchRequest,
   FastaExplorerSession,
   FastaExplorerSide,
 } from "../shared/ipc";
+import { applyResultView } from "../shared/fasta-results";
 import {
   fastaBooleanQueryMatches,
   parseFastaBooleanQuery,
@@ -159,14 +160,11 @@ export async function createFastaExplorerSession(input: {
   return summary;
 }
 
-export function searchFastaExplorer(input: {
-  sessionId: string;
-  query: string;
-  side: "old" | "new" | "both";
-  field: FastaExplorerSearchField;
-  offset?: number;
-  limit?: number;
-}): FastaExplorerSearchResponse {
+export function searchFastaExplorer(
+  input: FastaExplorerSearchRequest & {
+    sessionId: string;
+  },
+): FastaExplorerSearchResponse {
   const session = requireSession(input.sessionId);
   const parsedQuery = parseFastaBooleanQuery(
     input.query,
@@ -177,7 +175,7 @@ export function searchFastaExplorer(input: {
   const matches: FastaExplorerEntry[] = [];
   for (const side of sides) {
     for (const protein of sideDatabase(session, side).proteins.values()) {
-      const values: Record<FastaExplorerSearchField, string[]> = {
+      const values: Record<FastaExplorerSearchRequest["field"], string[]> = {
         "all-text": [
           protein.accession,
           protein.identifier,
@@ -203,12 +201,13 @@ export function searchFastaExplorer(input: {
       left.accession.localeCompare(right.accession) ||
       left.side.localeCompare(right.side),
   );
+  const visible = applyResultView(matches, session.summary.labels, input.view);
   const offset = Math.max(0, input.offset ?? 0);
   const limit = Math.max(1, Math.min(200, input.limit ?? 100));
   return {
-    total: matches.length,
+    total: visible.length,
     offset,
-    entries: matches.slice(offset, offset + limit),
+    entries: visible.slice(offset, offset + limit),
   };
 }
 
