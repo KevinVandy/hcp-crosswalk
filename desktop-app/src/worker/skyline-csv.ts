@@ -71,7 +71,7 @@ const requiredColumns = [
   "Total Area",
 ] as const;
 
-function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, strict = false): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let value = "";
@@ -97,6 +97,8 @@ function parseCsv(text: string): string[][] {
       value = "";
     } else value += character;
   }
+  if (strict && quoted)
+    throw new Error("Unclosed quoted field in protein list.");
   if (value || row.length) {
     row.push(value.replace(/\r$/, ""));
     rows.push(row);

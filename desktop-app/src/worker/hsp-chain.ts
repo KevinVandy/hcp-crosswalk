@@ -1,6 +1,6 @@
 import type { BlastDirection, BlastHsp, PairMetrics } from "../shared/domain";
 
-function intervalUnionLength(intervals: Array<[number, number]>) {
+export function intervalUnionLength(intervals: Array<[number, number]>) {
   const ordered = intervals
     .map(
       ([start, end]) => [Math.min(start, end), Math.max(start, end)] as const,

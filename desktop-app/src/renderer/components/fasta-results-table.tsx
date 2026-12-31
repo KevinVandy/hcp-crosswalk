@@ -82,7 +82,7 @@ const numeric: NumericField[] = [
   "count",
 ];
 
-function DigestControls({
+export function DigestControls({
   settings,
   change,
 }: {

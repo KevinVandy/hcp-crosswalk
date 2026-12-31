@@ -275,6 +275,7 @@ export function AlignmentView({
   showTheoreticalDigest?: boolean;
 }) {
   const [exporting, setExporting] = useState(false);
+  const batch = alignment.method.name === "Database BLASTP";
   const width = 72;
   const leftFullSequence = alignment.fullLength.leftAligned.replaceAll("-", "");
   const rightFullSequence = alignment.fullLength.rightAligned.replaceAll(
@@ -329,6 +330,7 @@ export function AlignmentView({
       newProtein: rightProtein,
       databaseLabels: figureLabels,
       resultLabel: alignment.method.name,
+      theoreticalOnly: batch,
       viewLabel: `${alignment.method.queryAccession} query → ${alignment.method.subjectAccession} subject`,
       metrics: {
         identity: alignment.identity,
@@ -471,8 +473,9 @@ export function AlignmentView({
           <CardDescription>
             Full-length, BLAST-anchored display. Terminal and intervening
             residues outside BLAST HSPs remain visible; BLAST statistics below
-            are unchanged. Underlining marks peptides detected for
-            project-connected proteins.
+            are unchanged.{" "}
+            {!batch &&
+              "Underlining marks peptides detected for project-connected proteins."}
           </CardDescription>
           <div className="flex flex-wrap gap-2 pt-2 text-xs">
             <Badge>{alignment.identity.toFixed(1)}% identity</Badge>
@@ -496,11 +499,17 @@ export function AlignmentView({
           <div className="rounded-lg border bg-muted/15 p-4 text-xs">
             <p className="font-semibold">{alignment.method.name}</p>
             <p className="mt-1 leading-5 text-muted-foreground">
-              A dedicated BLASTP comparison is run for only these two FASTA
-              records. BLAST HSP statistics describe the selected local
-              alignment segments. HCP Crosswalk then fills terminal and
-              intervening regions for the complete display without changing the
-              underlying BLAST result.
+              {batch ? (
+                "Original database search. Identity, positives, bit score and E-value refer to the first HSP. Query coverage is BLAST qcovs. Target coverage counts the union of all target intervals. The complete display uses the strongest non-overlapping chain."
+              ) : (
+                <>
+                  A dedicated BLASTP comparison is run for only these two FASTA
+                  records. BLAST HSP statistics describe the selected local
+                  alignment segments. HCP Crosswalk then fills terminal and
+                  intervening regions for the complete display without changing
+                  the underlying BLAST result.
+                </>
+              )}
             </p>
             <p className="mt-2">
               <span className="font-medium">Direction:</span>{" "}
@@ -525,10 +534,13 @@ export function AlignmentView({
           </div>
           <div className="grid gap-3 lg:grid-cols-2">
             <div className="rounded-lg border p-4">
-              <p className="text-xs font-semibold">BLAST HSP metrics</p>
+              <p className="text-xs font-semibold">
+                {batch ? "Database BLAST metrics" : "BLAST HSP metrics"}
+              </p>
               <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                Calculated only across the selected BLAST high-scoring segment
-                chain.
+                {batch
+                  ? "First HSP identity and all-HSP directional coverage."
+                  : "Calculated only across the selected BLAST high-scoring segment chain."}
               </p>
               <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
                 <div>
@@ -618,18 +630,20 @@ export function AlignmentView({
                 </code>
               </div>
             </div>
-            <div className="mb-4 flex min-w-max flex-wrap gap-x-5 gap-y-1 border-b pb-3 text-[11px]">
-              <span className="font-medium text-[#C62828] dark:text-[#EF5350]">
-                ━ {labels[alignment.left.side]} detected peptide
-              </span>
-              <span className="font-medium text-[#1565C0] dark:text-[#64B5F6]">
-                ━ {labels[alignment.right.side]} detected peptide
-              </span>
-              <span className="text-muted-foreground">
-                Sequence rows use accession-only labels; starting residue
-                coordinates appear immediately before each sequence.
-              </span>
-            </div>
+            {!batch && (
+              <div className="mb-4 flex min-w-max flex-wrap gap-x-5 gap-y-1 border-b pb-3 text-[11px]">
+                <span className="font-medium text-[#C62828] dark:text-[#EF5350]">
+                  ━ {labels[alignment.left.side]} detected peptide
+                </span>
+                <span className="font-medium text-[#1565C0] dark:text-[#64B5F6]">
+                  ━ {labels[alignment.right.side]} detected peptide
+                </span>
+                <span className="text-muted-foreground">
+                  Sequence rows use accession-only labels; starting residue
+                  coordinates appear immediately before each sequence.
+                </span>
+              </div>
+            )}
             {chunks}
           </div>
         </CardContent>

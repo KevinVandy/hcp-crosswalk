@@ -4,6 +4,20 @@ import type { DesktopApi } from "../shared/ipc";
 import { ipcChannels } from "../shared/ipc";
 
 const api: DesktopApi = {
+  listBatches: () => ipcRenderer.invoke(ipcChannels.listBatches),
+  saveBatchReview: (request) => ipcRenderer.invoke(ipcChannels.batch, request),
+  exportBatchReport: (id, title, revision) =>
+    ipcRenderer.invoke(ipcChannels.exportBatchReport, id, title, revision),
+  batch: (request) => ipcRenderer.invoke(ipcChannels.batch, request),
+  cancelBatch: () => ipcRenderer.invoke(ipcChannels.cancelBatch),
+  onBatchProgress: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, text: string) =>
+      listener(text);
+    ipcRenderer.on(ipcChannels.batchProgress, handler);
+    return () => {
+      ipcRenderer.removeListener(ipcChannels.batchProgress, handler);
+    };
+  },
   selectWorkbook: () => ipcRenderer.invoke(ipcChannels.selectWorkbook),
   selectInputFile: (kind) =>
     ipcRenderer.invoke(ipcChannels.selectInputFile, kind),

@@ -34,6 +34,7 @@ import type {
   WorkerMessage,
 } from "../shared/ipc";
 import { ipcChannels } from "../shared/ipc";
+import { registerBatch, cancelBatch } from "./batch-ipc";
 
 import {
   configureComparisonStore,
@@ -271,6 +272,10 @@ function installMenu() {
 }
 
 function registerIpc() {
+  registerBatch(
+    () => path.join(storageDirectory(), "theoretical"),
+    resolveBlastBinDirectory,
+  );
   ipcMain.handle(ipcChannels.selectWorkbook, async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: "Choose a Skyline results workbook",
@@ -291,6 +296,10 @@ function registerIpc() {
     ipcChannels.selectInputFile,
     async (_event, kind: InputFileKind) => {
       const configuration = {
+        "protein-list": {
+          title: "Choose a protein list",
+          filters: [{ name: "Protein list CSV", extensions: ["csv"] }],
+        },
         skyline: {
           title: "Choose a Skyline results workbook",
           filters: [{ name: "Excel workbooks", extensions: ["xlsx"] }],
@@ -1017,6 +1026,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  cancelBatch();
   if (activeAnalysis) void activeAnalysis.worker.terminate();
   desktopUpdater?.dispose();
 });

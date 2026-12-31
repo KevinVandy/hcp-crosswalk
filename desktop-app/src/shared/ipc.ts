@@ -21,7 +21,7 @@ export type WorkbookSelection = {
 };
 
 export type InputFileKind =
-  "skyline" | "skyline-csv" | "proteinpilot" | "fasta";
+  "skyline" | "skyline-csv" | "proteinpilot" | "fasta" | "protein-list";
 
 export type AnalysisRequest = {
   oldPath: string;
@@ -164,7 +164,7 @@ export type FastaExplorerAlignment = {
   eValue: number;
   bitScore: number;
   method: {
-    name: "Sensitive pairwise BLAST";
+    name: "Sensitive pairwise BLAST" | "Database BLASTP";
     queryAccession: string;
     subjectAccession: string;
     parameters: Record<string, string | number | boolean>;
@@ -295,6 +295,20 @@ export type UniqueProteinInvestigationProgress = {
 };
 
 export type DesktopApi = {
+  exportBatchReport: (
+    id: string,
+    title: string,
+    revision: number,
+  ) => Promise<ExportResponse>;
+  listBatches: () => Promise<import("./batch").BatchSummary[]>;
+  saveBatchReview: (
+    request: import("./batch-review").ReviewRequest,
+  ) => Promise<import("./batch-review").ReviewEvent>;
+  batch: (
+    request: Exclude<import("./batch").BatchRequest, { action: "review" }>,
+  ) => Promise<import("./batch").BatchResult>;
+  cancelBatch: () => Promise<void>;
+  onBatchProgress: (listener: (text: string) => void) => () => void;
   selectWorkbook: () => Promise<WorkbookSelection | undefined>;
   selectInputFile: (
     kind: InputFileKind,
@@ -438,6 +452,11 @@ export type DesktopApi = {
 };
 
 export const ipcChannels = {
+  listBatches: "batch:list",
+  exportBatchReport: "batch:export-report",
+  batch: "batch:run",
+  cancelBatch: "batch:cancel",
+  batchProgress: "batch:progress",
   selectWorkbook: "files:select-workbook",
   selectInputFile: "files:select-input",
   previewNormalization: "normalization:preview",

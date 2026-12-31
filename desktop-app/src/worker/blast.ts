@@ -102,13 +102,13 @@ function fasta(proteins: ProteinGroup[], prefix: string): string {
   );
 }
 
-const outfmt =
+export const outfmt =
   "6 qseqid sseqid qlen slen pident ppos length nident positive mismatch gaps gapopen qstart qend sstart send evalue bitscore qseq sseq";
 
 export function parseBlastHsps(
   output: string,
-  queries: ProteinGroup[],
-  targets: ProteinGroup[],
+  queries: Pick<ProteinGroup, "id">[],
+  targets: Pick<ProteinGroup, "id">[],
   direction: BlastDirection,
 ): Map<string, DirectionalPair> {
   const pairs = new Map<string, DirectionalPair>();

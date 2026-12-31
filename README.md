@@ -91,6 +91,57 @@ pnpm dev:web
 
 Those commands are monorepo-root scripts. From inside `desktop-app/`, use either `pnpm dev` or the equivalent `pnpm dev:desktop` alias.
 
+## Batch FASTA comparison (desktop v0.8.0)
+
+Select **New theoretical comparison** to search a CSV protein list against one or two complete FASTA databases. This workflow runs locally and uses no experimental evidence.
+
+1. Choose a CSV and Database A. Add Database B if desired. Check the database nicknames and choose how many hits to retain per query per database (1–100, default 25).
+2. Select **Review input sequences**. Choose one or more proteins for ambiguous matches. The program retains the original rows, including duplicate IDs and rows without a sequence. Confirm any unselected rows before continuing.
+3. Select **Run batch BLAST**. Keep this workspace open until the project is saved. **Recent comparisons** lists saved theoretical projects. Reopening a completed project does not require the original inputs.
+4. Use **Query overview** to compare the first retained hit in each database. Select **Matches** for the top five per database or **All candidate pairs** for the complete retained list. **Hide self-matches** hides the source record only. Rankings stay in their original database order.
+5. Select a shared count for peptide sequences, positions and masses. Use **Inspect** to compare annotations, view an alignment or export SVG. **Columns** exposes FASTA fields. Use **Copy filtered table** to paste visible columns for all filtered rows into a spreadsheet. Numeric min/max filters on shared counts use the numerator.
+
+Example UTF-8 CSV:
+
+```csv
+Input ID,Protein Accession,Protein Name,Source Database
+001,P12345,,A
+002,,Example protein,
+```
+
+Optional columns include Gene Name, Protein Sequence, Notes and Category. An explicit sequence takes precedence. Otherwise accessions match exactly, preserving isoform suffixes. When no accession is provided, a protein name is a case-insensitive phrase and a gene name is an exact case-insensitive filter. Source Database accepts A, B or a database nickname. When the same accession has identical sequences in both databases, the first is selected by default. Different sequences require a choice. Unrecognized metadata remains available in the original header.
+
+The search uses local BLASTP with E-value threshold 10. Rank is the order returned for distinct targets. Identity, positive similarity, bit score and E-value describe the first high-scoring segment (HSP). Query coverage is BLAST qcovs. Target coverage counts each position covered by any HSP once. The complete display uses a non-overlapping HSP chain and shows its own full-length statistics separately. Exact sequence labels compare complete sequences among retained hits. A missing BLAST hit does not establish absence.
+
+Shared theoretical counts use the FASTA Explorer Similar defaults described below. The denominator is the qualifying query digest. Change settings with **Apply and save digest settings** to recalculate from saved sequences without another BLAST search. No experimental reconciliation decisions or experimental reports are created by this workflow.
+
+### Reviewing theoretical comparisons (desktop v0.8.1)
+
+Open a saved v0.8.0 comparison from **Recent comparisons** or run a new comparison. Review decisions are saved locally in the theoretical project. Opening an existing project does not rerun BLAST or require the original files.
+
+1. Choose **Inspect** on a candidate, then **Jump to review**. Select **Accepted equivalent**, **Related but distinct**, **Rejected match** or **Needs reconciliation**. Add optional analyst initials and audit notes. Choose **Save review** to continue inspecting or **Save review and close** to return to the table.
+2. Multiple candidates can be accepted for each query in each database. Mark one accepted candidate as **Preferred match** if desired. Switching preference keeps the earlier acceptance. Changing the preferred candidate's decision away from accepted clears the preference. BLAST rank and exact sequence labels stay unchanged.
+3. **Reconciliation** counts each input row, selected query sequence and target database combination separately. Every combination starts pending, including exact matches and queries without hits. At least one acceptance reconciles the combination once all explicitly flagged pairs have been addressed. Unreviewed alternatives do not block acceptance. Hiding self-matches only changes the results view.
+4. If no retained candidate is suitable, choose **Review** in Reconciliation and save **No acceptable counterpart**. First address any accepted or flagged candidates. To reconsider the conclusion, save **Open for review**. A negative decision describes the reviewed results and does not establish absence from the proteome.
+5. **Audit history** shows each save, including note revisions, analyst, timestamps, previous and new decisions, changes of preference, rank and the theoretical digest settings at review time. Use **Copy filtered table** for a spreadsheet. Later changes to digest settings preserve previous review records.
+
+### Quick decisions and theoretical Excel reports (desktop v0.8.2)
+
+In **All candidate pairs** or a query's **Matches**, use **Zero shared only** to focus on candidates with zero shared peptides under the saved digest settings. Optionally enter your name or initials. Choosing a **Review decision** saves immediately, preserves existing notes and records the change in **Audit history**. No decision is assigned automatically. Changing a preferred match away from accepted requires confirmation. Use **Inspect** to edit the rationale or choose a preferred match. A rejected pair leaves the query open unless another pair or a database decision reconciles it.
+
+Choose **Export Excel report** at the top of any saved theoretical comparison. Select an Excel filename and folder. The workbook captures the entire saved comparison, even during partial review. It includes filtered-out rows and self-matches. Apply any pending digest changes before exporting. No original input files or new BLAST search are required.
+
+| Worksheets | What to look for |
+| --- | --- |
+| Summary, Query Overview | Counts by database and the original best matches alongside preferred matches |
+| Reconciliation | One record for each selected query and target database, including no-hit queries |
+| Accepted Matches, Preferred Matches, All Candidates | Per-pair decisions, metrics and latest notes. Accepted pairs can still belong to a query with another flagged match. |
+| Audit History | Chronological saves with UTC times, entry method, previous and new notes, decisions, preferences and digest settings |
+| Input List, Proteins, Run Settings | Original CSV fields, unsearched inputs, FASTA annotations, file hashes, versions and analysis settings |
+| Shared Peptides | One row per shared sequence per pair, with positions and neutral monoisotopic mass. Sum **Counted** per pair for the shared total. Zero-shared pairs appear in All Candidates. |
+
+These are snapshots. Editing a workbook does not change the project. Use **Copy filtered table** to copy only a filtered subset.
+
 ## FASTA Explorer (v0.7.0)
 
 ### Searching and comparing results

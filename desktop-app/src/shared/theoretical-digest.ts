@@ -189,7 +189,9 @@ export function compareTheoreticalTrypsinDigests(
   };
 }
 
-function positionsText(positions: Array<{ start: number; end: number }>) {
+export function positionsText(
+  positions: Array<{ start: number; end: number }>,
+) {
   return positions.map(({ start, end }) => `${start}-${end}`).join("; ");
 }
 

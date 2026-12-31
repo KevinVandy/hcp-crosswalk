@@ -27,6 +27,8 @@ import { DisplaySettings } from "@/components/display-settings";
 import { ModeToggle } from "@/components/mode-toggle";
 import { ProteinDashboard } from "@/components/protein-dashboard";
 import { FastaExplorer } from "@/components/fasta-explorer";
+import { BatchWorkspace } from "@/components/batch-workspace";
+import type { BatchSummary } from "@shared/batch";
 import { TruncatedText } from "@/components/truncated-text";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -1273,16 +1275,27 @@ export function DesktopApp() {
   );
   const [exporting, setExporting] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [workspace, setWorkspace] = useState<"comparison" | "fasta-explorer">(
-    "comparison",
-  );
+  const [batches, setBatches] = useState<BatchSummary[]>([]);
+  const [batchId, setBatchId] = useState<string>();
+  const [batchKey, setBatchKey] = useState(0);
+  const [workspace, setWorkspace] = useState<
+    "comparison" | "fasta-explorer" | "batch"
+  >("comparison");
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
 
   const refreshSummaries = useCallback(async () => {
     setSummaries(await window.hcpCrosswalk.listComparisons());
+    if (window.hcpCrosswalk.listBatches)
+      setBatches(await window.hcpCrosswalk.listBatches());
   }, []);
+  const openBatch = (id?: string) => {
+    setBatchId(id);
+    setBatchKey((k) => k + 1);
+    setWorkspace("batch");
+    window.location.hash = id ? "/theoretical/" + id : "/theoretical";
+  };
 
   const openComparison = useCallback(async (comparisonId: string) => {
     setLoading(true);
@@ -1324,6 +1337,10 @@ export function DesktopApp() {
     ]);
     const comparisonId = comparisonIdFromHash();
     if (comparisonId) void openComparison(comparisonId);
+    const savedBatch = window.location.hash.match(
+      /^#\/theoretical\/([a-f0-9-]{36})$/,
+    );
+    if (savedBatch) openBatch(savedBatch[1]);
     const removeNewListener =
       window.hcpCrosswalk.onNewComparison(newComparison);
     return removeNewListener;
@@ -1622,6 +1639,15 @@ export function DesktopApp() {
             </Button>
             <Button
               className="mt-2 w-full justify-start"
+              variant={
+                workspace === "batch" && !batchId ? "secondary" : "outline"
+              }
+              onClick={() => openBatch()}
+            >
+              <Plus /> New theoretical comparison
+            </Button>
+            <Button
+              className="mt-2 w-full justify-start"
               variant={workspace === "fasta-explorer" ? "secondary" : "outline"}
               onClick={() => setWorkspace("fasta-explorer")}
             >
@@ -1632,6 +1658,29 @@ export function DesktopApp() {
             Recent comparisons
           </div>
           <nav className="min-h-0 flex-1 overflow-y-auto px-2">
+            {batches.map((summary) => (
+              <button
+                key={summary.id}
+                type="button"
+                className={cn(
+                  "mb-1 w-full rounded-lg px-3 py-2.5 text-left hover:bg-sidebar-accent",
+                  workspace === "batch" &&
+                    batchId === summary.id &&
+                    "bg-sidebar-accent",
+                )}
+                onClick={() => openBatch(summary.id)}
+              >
+                <span className="block truncate text-xs font-medium">
+                  {summary.title}
+                </span>
+                <span className="mt-1 block text-[0.72rem] text-muted-foreground">
+                  Theoretical · {summary.count} queries
+                </span>
+                <span className="text-[0.68rem] text-muted-foreground">
+                  {formatDate(summary.created)}
+                </span>
+              </button>
+            ))}
             {summaries.map((summary) => (
               <button
                 type="button"
@@ -1639,7 +1688,8 @@ export function DesktopApp() {
                 onClick={() => void openComparison(summary.id)}
                 className={cn(
                   "mb-1 w-full rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-sidebar-accent",
-                  activeId === summary.id &&
+                  workspace === "comparison" &&
+                    activeId === summary.id &&
                     "bg-sidebar-accent text-sidebar-accent-foreground",
                 )}
               >
@@ -1659,7 +1709,7 @@ export function DesktopApp() {
                 </span>
               </button>
             ))}
-            {!summaries.length && (
+            {!summaries.length && !batches.length && (
               <p className="px-3 py-5 text-xs leading-5 text-muted-foreground">
                 Saved comparisons will appear here.
               </p>
@@ -1724,9 +1774,11 @@ export function DesktopApp() {
                 text={
                   workspace === "fasta-explorer"
                     ? "FASTA Explorer"
-                    : project
-                      ? `${labels.old} ↔ ${labels.new}`
-                      : "Comparison workspace"
+                    : workspace === "batch"
+                      ? "Theoretical comparison"
+                      : project
+                        ? `${labels.old} ↔ ${labels.new}`
+                        : "Comparison workspace"
                 }
                 className="text-sm font-medium"
               />
@@ -1789,7 +1841,17 @@ export function DesktopApp() {
         </header>
 
         <div className="min-h-0 flex-1 overflow-auto bg-muted/20">
-          {workspace === "fasta-explorer" ? (
+          {workspace === "batch" ? (
+            <BatchWorkspace
+              key={batchKey}
+              id={batchId}
+              onSaved={(id) => {
+                setBatchId(id);
+                window.location.hash = "/theoretical/" + id;
+                void refreshSummaries();
+              }}
+            />
+          ) : workspace === "fasta-explorer" ? (
             <FastaExplorer comparisonId={activeId} initialLabels={labels} />
           ) : loading ? (
             <div className="grid h-full place-items-center">

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parentPort } from "node:worker_threads";
+import { runBatch, type BatchJob } from "./batch-project";
+import { writeBatchReport } from "./batch-report";
 
 import type {
   AnalysisProgress,
@@ -35,7 +37,49 @@ function fileName(path: string) {
   return path.split(/[\\/]/).at(-1) ?? path;
 }
 
-parentPort.on("message", async (request: WorkerRequest) => {
+const batchController = new AbortController();
+type Job = WorkerRequest | BatchJob | { mode: "cancel-batch" };
+parentPort.on("message", async (request: Job) => {
+  if (request.mode === "cancel-batch") {
+    batchController.abort();
+    return;
+  }
+  if (request.mode === "batch") {
+    try {
+      const result = await runBatch(request, batchController.signal, (text) =>
+        parentPort!.postMessage({ type: "progress", text }),
+      );
+      if (request.report && "queries" in result) {
+        if ((result.reviewHistory?.length ?? 0) !== request.report.revision)
+          throw new Error(
+            "Reviews have changed. Reopen the project before exporting.",
+          );
+        await writeBatchReport(
+          result,
+          request.report.path,
+          request.appVersion,
+          batchController.signal,
+          (text) => parentPort!.postMessage({ type: "progress", text }),
+        );
+        parentPort!.postMessage({ type: "complete" });
+      } else if (request.request.action === "review" && "queries" in result) {
+        parentPort!.postMessage({
+          type: "complete",
+          result: result.reviewHistory!.at(-1),
+        });
+      } else parentPort!.postMessage({ type: "complete", result });
+    } catch (error) {
+      parentPort!.postMessage({
+        type: "error",
+        message: batchController.signal.aborted
+          ? "Comparison canceled."
+          : error instanceof Error
+            ? error.message
+            : String(error),
+      });
+    }
+    return;
+  }
   try {
     const databaseLabels = request.databaseLabels ?? {
       old: "Database A",

@@ -78,6 +78,7 @@ function proteinGroupLabel(label: string, protein: ProteinGroup) {
 }
 
 export type AlignmentFigureOptions = {
+  theoreticalOnly?: boolean;
   alignment: NormalizedAlignment;
   oldProtein: ProteinGroup;
   newProtein: ProteinGroup;
@@ -97,6 +98,7 @@ export type AlignmentFigureOptions = {
 };
 
 export function buildAlignmentFigureSvg({
+  theoreticalOnly = false,
   alignment,
   oldProtein,
   newProtein,
@@ -126,7 +128,7 @@ export function buildAlignmentFigureSvg({
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="${FIGURE_WIDTH}" height="${figureHeight}" viewBox="0 0 ${FIGURE_WIDTH} ${figureHeight}" role="img" aria-labelledby="title description">`,
     `<title id="title">HCP Crosswalk protein sequence alignment</title>`,
-    `<desc id="description">Complete pairwise alignment between ${escapeXml(oldProtein.accessions.join(", "))} and ${escapeXml(newProtein.accessions.join(", "))}. Vertical bars mark identical residues, dots mark substitutions, and colored underlines mark detected peptides.</desc>`,
+    `<desc id="description">Complete pairwise alignment between ${escapeXml(oldProtein.accessions.join(", "))} and ${escapeXml(newProtein.accessions.join(", "))}. Vertical bars mark identical residues, dots mark substitutions${theoreticalOnly ? "" : ", and colored underlines mark detected peptides"}.</desc>`,
     `<rect width="100%" height="100%" fill="#ffffff"/>`,
     `<style>text{font-family:Arial,Helvetica,sans-serif;fill:#111827}.mono{font-family:"Courier New",Courier,monospace}.label{font-size:13px;font-weight:700}.sequence{font-size:16px;font-weight:600}.annotation{font-size:15px;font-weight:700}.small{font-size:12px}.metadata{font-size:13px}.muted{fill:#4b5563}</style>`,
     `<text x="24" y="34" font-size="22" font-weight="700">HCP Crosswalk sequence alignment</text>`,
@@ -148,9 +150,12 @@ export function buildAlignmentFigureSvg({
   parts.push(
     `<text x="24" y="${legendY}" class="small muted">| identical residue</text>`,
     `<text x="158" y="${legendY}" class="small" fill="#9f1239">· substitution</text>`,
-    `<line x1="284" y1="${legendY - 4}" x2="314" y2="${legendY - 4}" stroke="${OLD_PEPTIDE_COLOR}" stroke-width="3"/><text x="321" y="${legendY}" class="small">${escapeXml(databaseLabels.old)} detected peptide</text>`,
-    `<line x1="515" y1="${legendY - 4}" x2="545" y2="${legendY - 4}" stroke="${NEW_PEPTIDE_COLOR}" stroke-width="3"/><text x="552" y="${legendY}" class="small">${escapeXml(databaseLabels.new)} detected peptide</text>`,
   );
+  if (!theoreticalOnly)
+    parts.push(
+      `<line x1="284" y1="${legendY - 4}" x2="314" y2="${legendY - 4}" stroke="${OLD_PEPTIDE_COLOR}" stroke-width="3"/><text x="321" y="${legendY}" class="small">${escapeXml(databaseLabels.old)} detected peptide</text>`,
+      `<line x1="515" y1="${legendY - 4}" x2="545" y2="${legendY - 4}" stroke="${NEW_PEPTIDE_COLOR}" stroke-width="3"/><text x="552" y="${legendY}" class="small">${escapeXml(databaseLabels.new)} detected peptide</text>`,
+    );
 
   for (let lineIndex = 0; lineIndex < lineCount; lineIndex += 1) {
     const columns = alignment.columns.slice(
